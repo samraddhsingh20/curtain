@@ -16,6 +16,7 @@ remappings = [
   "encrypted-types/=../node_modules/encrypted-types/",
   "@openzeppelin/contracts/=../node_modules/@openzeppelin/contracts/",
   "@openzeppelin/confidential-contracts/=../node_modules/@openzeppelin/confidential-contracts/",
+  "@openzeppelin/contracts-upgradeable/=../node_modules/@openzeppelin/contracts-upgradeable/",
   "solady/=../node_modules/solady/src/",
 ]
 fs_permissions = [{ access = "read", path = "./out" }]

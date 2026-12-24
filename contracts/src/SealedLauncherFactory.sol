@@ -22,6 +22,7 @@ contract SealedLauncherFactory is LauncherFactoryBase {
     uint32 public constant MAX_DURATION = 14 days;
     uint16 public constant MAX_TAX_BPS = 500;
 
+    address public immutable hub;
     ConfidentialBNB public immutable cBNB;
     address public immutable implementation;
 
@@ -35,9 +36,15 @@ contract SealedLauncherFactory is LauncherFactoryBase {
     error NotUpgradeable();
     error NotLauncher();
 
-    constructor(ConfidentialBNB cBNB_) {
+    /// @param hub_ Flap's Pool Launch Portal. A demo or test can pass a stand-in.
+    constructor(ConfidentialBNB cBNB_, address hub_) {
+        hub = hub_;
         cBNB = cBNB_;
         implementation = address(new SealedLauncher());
+    }
+
+    function _getHub() internal view override returns (address) {
+        return hub;
     }
 
     /// @notice Create a sealed launch without the Portal's registry. Send `Portal.SALT_LOCK_FEE()`.

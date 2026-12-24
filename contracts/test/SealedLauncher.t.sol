@@ -12,18 +12,6 @@ import {LaunchVaultAddresses} from "src/flap/LaunchVaultAddresses.sol";
 import {Base} from "./Base.sol";
 import {MockPortal, MockWBNB} from "./Mocks.sol";
 
-contract TestFactory is SealedLauncherFactory {
-    address private immutable _hub;
-
-    constructor(ConfidentialBNB c, address hub_) SealedLauncherFactory(c) {
-        _hub = hub_;
-    }
-
-    function _getHub() internal view override returns (address) {
-        return _hub;
-    }
-}
-
 contract SealedLauncherTest is Base {
     MockPortal internal portal;
     SealedLauncher internal sale;
@@ -34,7 +22,7 @@ contract SealedLauncherTest is Base {
         disableHCULimits();
         portal = new MockPortal();
         cBNB = new ConfidentialBNB(IERC20(address(new MockWBNB())));
-        factory = new TestFactory(cBNB, address(portal));
+        factory = new SealedLauncherFactory(cBNB, address(portal));
         sale = _create(_config());
     }
 

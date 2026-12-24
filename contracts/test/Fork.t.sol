@@ -10,6 +10,7 @@ import {SealedLauncher, SaleConfig} from "src/SealedLauncher.sol";
 import {SealedLauncherFactory} from "src/SealedLauncherFactory.sol";
 import {IPortal} from "src/flap/IPortal.sol";
 import {LaunchVaultAddresses} from "src/flap/LaunchVaultAddresses.sol";
+import {DemoPortal, IV2Router} from "src/demo/DemoPortal.sol";
 import {Base} from "./Base.sol";
 
 interface IPair {
@@ -44,7 +45,7 @@ contract ForkTest is Base {
         disableHCULimits();
         portal = IPortal(LaunchVaultAddresses.hub());
         cBNB = new ConfidentialBNB(IERC20(WBNB));
-        factory = new SealedLauncherFactory(cBNB);
+        factory = new SealedLauncherFactory(cBNB, address(portal));
     }
 
     function _mineSalt(uint256 seed) internal view returns (bytes32 salt) {
@@ -59,7 +60,7 @@ contract ForkTest is Base {
         vm.skip(!forked);
         SaleConfig memory c = _config();
         c.salt = _mineSalt(uint256(keccak256("curtain")) << 64);
-        c.minRaise = uint64(vm.envOr("MIN_RAISE", uint256(BNB)));
+        c.minRaise = 2.6e9; // Flap wants a pool worth 1,500 USD, about 2.5 BNB at its testnet price
         uint256 fee = portal.SALT_LOCK_FEE();
         vm.deal(creator, 1 ether);
         vm.prank(creator);
@@ -81,6 +82,22 @@ contract ForkTest is Base {
         assertEq(won, uint256(u) * SALE / total);
         _checkUnwrap(sale, a, won);
         _checkTrade(sale.token(), d);
+    }
+
+    /// The stand-in Portal used for the small public demo, with the real PancakeSwap testnet router.
+    function test_fork_demoPortal() public {
+        vm.skip(!forked);
+        DemoPortal demo = new DemoPortal(IV2Router(ROUTER));
+        factory = new SealedLauncherFactory(cBNB, address(demo));
+        SaleConfig memory c = _config();
+        c.minRaise = 0.002e9;
+        SealedLauncher sale = SealedLauncher(payable(factory.create(c)));
+        (address a,) = _bidder(1);
+        _bid(sale, a, 5, 0.01e9, 0.01e9);
+        uint64 total = _launch(sale);
+        sale.claim(0);
+        _checkPool(sale, total);
+        _checkTrade(sale.token(), a);
     }
 
     function _checkPool(SealedLauncher sale, uint64 total) internal view {
