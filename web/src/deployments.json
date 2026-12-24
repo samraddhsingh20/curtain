@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "chainId": 97,
+    "factory": "0xe2d2aed1e4d609b674cc5e48c57aa338f2e0972f",
+    "cBNB": "0x7e4b34c004489798c64eb5d1930e3135583491c7",
+    "portal": "0x404ae1750840c50b5c7f2f744976a8fadc964d64",
+    "tokenImplementation": "0x4BEfB29Ee014076d72430F4DeE76D2709a9AfC79",
+    "demoPortal": true,
+    "fromBlock": 150357240
+  }
+]
