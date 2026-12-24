@@ -70,8 +70,12 @@ npm run test:fork    # a whole sale on a copy of BNB testnet, through Flap's rea
 
 `web/e2e.mjs` plays a whole sale in a browser with three bidders: create, bid, settle, claim, decrypt and unwrap.
 
+`web/real-encryption.mjs` sends really encrypted bids, made with Zama's testnet relayer, to Curtain on a private copy of
+BNB testnet. Zama's deployed contracts accept them, reject a copied bid, and run both settlement steps within their
+compute limits. Decryption needs the public testnet, so this check stops before it.
+
 The fork test launches through Flap's deployed Portal and checks that the pool holds exactly the raise and the sale's
-price. Encrypted values are simulated there too.
+price. Encrypted values are simulated in that test.
 
 ## Deploy to BNB testnet
 

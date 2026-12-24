@@ -1,6 +1,6 @@
 import { bytesToHex, concat, decodeEventLog, hexToBytes, keccak256, type Address, type Hex } from "viem";
-import { confidentialTokenAbi, sealedLauncherAbi, sealedLauncherFactoryAbi } from "./abi";
-import type { Deployment, Net, Pub, Wallet } from "./chain";
+import { confidentialTokenAbi, sealedLauncherAbi, sealedLauncherFactoryAbi } from "./abi.ts";
+import type { Deployment, Net, Pub, Wallet } from "./chain.ts";
 
 export const GWEI = 1_000_000_000n;
 export const STEPS = 24;
