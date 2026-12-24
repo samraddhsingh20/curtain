@@ -41,5 +41,7 @@ export function explain(e: unknown): string {
   const text = error.shortMessage ?? error.message ?? String(e);
   if (/user (rejected|denied)/i.test(text)) return "You declined in the wallet.";
   if (/insufficient funds|exceeds the balance/i.test(text)) return "The wallet does not have enough BNB for this.";
+  if (/readiness_check_timed_out|not ready for decryption/i.test(text))
+    return "Zama's servers are still computing this value. Nothing is lost. Try again in a few minutes.";
   return text.split("\n")[0].slice(0, 220);
 }

@@ -111,6 +111,8 @@ The cost of finding the price does not grow with the number of bids: each bid ad
 
 ## Limits
 
+- Opening the pool, and reading your own results, need Zama's servers. When they lag, a sale waits, and the same
+  button works later. If the total was already requested, the full refund needs its decryption too.
 - Not audited. Use test BNB only.
 - Flap must enable the factory before sales can be created from Flap's own interface. Until then, `create` makes the
   same launch directly.
