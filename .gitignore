@@ -4,3 +4,4 @@ contracts/cache/
 dist/
 .env
 *.key
+web/public/local.json

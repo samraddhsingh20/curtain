@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
+
+/// @dev Holds liquidity for the local demo, where PancakeSwap does not exist. There is no trading.
+contract LocalRouter {
+    address public immutable WETH;
+    mapping(address => mapping(address => address)) public getPair;
+
+    constructor(address wbnb) {
+        WETH = wbnb;
+    }
+
+    function factory() external view returns (address) {
+        return address(this);
+    }
+
+    function addLiquidityETH(address token, uint256 amount, uint256, uint256, address, uint256)
+        external
+        payable
+        returns (uint256, uint256, uint256)
+    {
+        IERC20(token).transferFrom(msg.sender, address(this), amount);
+        getPair[token][WETH] = address(this);
+        return (amount, msg.value, 0);
+    }
+}

@@ -3,6 +3,13 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "scripts": {
+    "build": "forge build --root contracts && node tools/abi.mjs",
+    "test": "forge test --root contracts --no-match-contract \"Fork|LocalStack\"",
+    "test:fork": "BNB_TESTNET_FORK=true BNB_SMART_CHAIN_TESTNET_RPC_URL=https://bsc-testnet-rpc.publicnode.com forge test --root contracts --match-contract Fork",
+    "chain": "node tools/local.ts",
+    "deploy:testnet": "node tools/deploy.ts testnet"
+  },
   "devDependencies": {
     "@fhevm/forge": "^0.14.2",
     "@fhevm/solidity": "^0.14.9",
@@ -13,7 +20,8 @@
     "@openzeppelin/contracts": "^5.6.1",
     "@openzeppelin/contracts-upgradeable": "^5.6.1",
     "encrypted-types": "^0.0.4",
-    "solady": "^0.1.27"
+    "solady": "^0.1.27",
+    "viem": "^2.58.15"
   },
   "overrides": {
     "@openzeppelin/confidential-contracts": {
