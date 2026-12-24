@@ -1,7 +1,7 @@
 // Starts a local chain with a stand-in for Zama's protocol, deploys Curtain, and creates one sale with sealed bids.
 // Values are NOT encrypted on this chain: it exists to try the app. Usage: node tools/local.ts
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { anvil } from "viem/chains";
 import type { Hex } from "viem";
@@ -13,7 +13,12 @@ const bin = (name: string) => `${root}node_modules/@foundry-rs/${name}/bin.mjs`;
 const KEY: Hex = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 
 const node = spawn(process.execPath, [bin("anvil"), "--silent", "--code-size-limit", "60000"], { stdio: "inherit" });
-const stop = () => node.kill();
+// The app uses the local chain whenever this file exists, so it goes away with the chain.
+const settings = `${root}web/public/local.json`;
+const stop = () => {
+  node.kill();
+  rmSync(settings, { force: true });
+};
 process.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
 
@@ -41,5 +46,5 @@ const wbnb = await deployContract(c, "MockWBNB", [], "Mocks");
 const router = await deployContract(c, "LocalRouter", [wbnb]);
 const deployment = await deploy(c, wbnb, router);
 mkdirSync(`${root}web/public`, { recursive: true });
-writeFileSync(`${root}web/public/local.json`, JSON.stringify(deployment, null, 2));
+writeFileSync(settings, JSON.stringify(deployment, null, 2));
 console.log("Local chain ready on http://127.0.0.1:8545. Start the app with: npm run dev --prefix web");
