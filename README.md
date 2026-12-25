@@ -64,7 +64,16 @@ The decrypted total is 0.004799804 BNB, exactly what a plain-number auction give
 sale used the demo Portal described below. Zama's testnet decryption was hours behind for every project that day, so
 the pool opened 11 hours after the bidding closed.
 
-`web/testnet-sale.mjs` runs such a sale and compares each decrypted payout with the plain-number auction.
+Each bidder then decrypted their own result, and all three match the plain-number auction:
+
+| Bidder | Bid | Tokens won | Refund |
+| --- | --- | --- | --- |
+| Ada | 0.004 BNB, highest limit | 416,683,681 | 0 |
+| Ben | 0.003 BNB, at the final price step | 83,316,318 | 0.002200195 BNB |
+| Cleo | 0.002 BNB, below the final price step | 0 | 0.002 BNB |
+
+These test bids are shown here on purpose. On chain they stay encrypted. `web/testnet-sale.mjs` runs such a sale and
+makes this comparison.
 
 ## Try it
 
