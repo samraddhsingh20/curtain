@@ -47,6 +47,25 @@ If the sale misses its minimum, or has not launched three days after the deadlin
 
 Curtain's own contracts have no owner, no operator and no upgrade. Sales are minimal clones.
 
+## A real sale on BNB testnet
+
+Three bidders sealed real encrypted bids on 24 December 2026.
+[Sale contract](https://testnet.bscscan.com/address/0x64f602687D7e8450A86A08CbeF0Dc040Bc21C4dF)
+
+| Step | Transactions |
+| --- | --- |
+| Bids | [Ada](https://testnet.bscscan.com/tx/0x7b0846012fb480658a934db01d076293363663ac4bcadcc66aaec05403438d88), [Ben](https://testnet.bscscan.com/tx/0x8de94b3dacccbf0f6dd72499c285df8c491f4303569101743ea724b55ab11e53), [Cleo](https://testnet.bscscan.com/tx/0xa463fd38d81994e750f4bc0c46c2993eb79f0f2368afe1c8cce3a5beb85097da) |
+| Find the price | [resolve](https://testnet.bscscan.com/tx/0xd481148b06e5b22fa06e3b7789da71b9955258dedafab4bd908304dbd27fda2a), [requestReveal](https://testnet.bscscan.com/tx/0x737777770611bc0545defeffd2bdf2277d55be73b2571fa1eaa4e02d4d16b177) |
+| Open the pool | [launch](https://testnet.bscscan.com/tx/0x27e4c547740ec33e18466cdc81ac3964cd0330ba2c9cbecfa3c6e70c2ce546c5) |
+| Pay out | [claim 0](https://testnet.bscscan.com/tx/0x4c8851cd63ce723c540e955e7a71cb3dcc755b3c3029da46e8385e26c5d32f4b), [claim 1](https://testnet.bscscan.com/tx/0x54992a4252da9746b8f1d0c6d1653c4c601d40fd0370ea3bef7f604814b2bf1f), [claim 2](https://testnet.bscscan.com/tx/0x14ebe079f687777f5331d76ae9c62458eece54aca33a0cbb21aaa312b5c811c6) |
+
+The decrypted total is 0.004799804 BNB, exactly what a plain-number auction gives for these bids. The
+[pool](https://testnet.bscscan.com/address/0x0b2EDDeEeAb612AC4706a1E0C6CF40E645Fb4aD0) opened with that amount and 500 million tokens. This
+sale used the demo Portal described below. Zama's testnet decryption was hours behind for every project that day, so
+the pool opened 11 hours after the bidding closed.
+
+`web/testnet-sale.mjs` runs such a sale and compares each decrypted payout with the plain-number auction.
+
 ## Try it
 
 You need Node.js 22.18 or later.
@@ -96,7 +115,7 @@ PancakeSwap V2 pool, but has no minimum and no trading tax. The launcher code is
 | Bid | 3.5M | 7.9M |
 | Find the price | 3.6M | 8.6M |
 | Work out the total | 2.2M | 7.4M |
-| Open the pool | 3.8M with a mock Portal | |
+| Open the pool | 5.8M with the demo Portal | |
 | Claim | 1.1M | 4.3M |
 
 The cost of finding the price does not grow with the number of bids: each bid adds itself to 24 encrypted totals.
