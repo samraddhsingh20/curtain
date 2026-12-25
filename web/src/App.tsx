@@ -57,9 +57,11 @@ export function App() {
           )}
         </nav>
       </header>
-      {net?.local && (
+      {net && (
         <p className="notice">
-          Local demo chain. Test BNB only, and values here are simulated, not encrypted. BNB testnet uses real encryption.
+          {net.local
+            ? "Local demo chain. Test BNB only, and values here are simulated, not encrypted. BNB testnet uses real encryption."
+            : `BNB testnet. Test BNB only, not audited.${net.deployment.demoPortal ? " Pools open through our demo stand-in for Flap's Portal, which needs larger sales." : ""}`}
         </p>
       )}
       <main>
