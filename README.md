@@ -3,6 +3,8 @@
 Sealed-bid token launches on BNB Chain. Bids stay encrypted, everyone who wins pays the same price, and the trading
 pool opens at exactly that price.
 
+**[Open the app](https://samraddhsingh20.github.io/curtain/)** on BNB testnet.
+
 Built with [Zama's FHEVM](https://docs.zama.org/protocol) and [Flap Pool Launch](https://github.com/flap-sh/FlapPoolLaunchVaultExample).
 
 ## The problem
