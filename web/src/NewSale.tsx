@@ -64,7 +64,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
     <form className="narrow" onSubmit={submit}>
       <h1>Start a sale</h1>
       <p>
-        One billion tokens are made. Half are sold, half go into the trading pool together with everything raised.{" "}
+        One billion tokens are made. Half are sold, half go into the trading pool together with {venue === "flap" ? "everything raised" : "the raise"}.{" "}
         {venue === "flap" ? "You earn the trading tax, not the raise." : "Nobody can buy before the pool opens, not even you."}
       </p>
       {openfour && (
@@ -157,7 +157,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
       </div>
       <p className="muted">
         {venue === "openfour"
-          ? "OpenFour keeps 1% of the raise as its fee. The pool still opens at the price that winners pay. This site uses its own testnet copy of OpenFour."
+          ? "OpenFour keeps 1% of the raise as its fee. The pool gets about 1% fewer tokens to match, so it opens at the price that winners pay. This site uses its own testnet copy of OpenFour."
           : net.deployment.demoPortal
           ? "This local demo has no real pools or trading tax."
           : "Flap charges 0.005 BNB to reserve the token's address, which ends in 7777."}

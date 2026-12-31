@@ -7,7 +7,7 @@ Curtain is a hackathon project on BNB testnet. It has not been audited. Do not u
 1. Nobody but the bidder, and people the bidder chooses, can read a bid's price limit, amount or result. This holds
    during the sale and after it.
 2. Everyone who wins pays the same price, and never more than their own limit.
-3. The pool opens at that price, with the whole raise in it. There is no cheaper way in for anyone.
+3. The pool opens at that price, with the whole raise in it, less OpenFour's 1% fee if the sale launches there. There is no cheaper way in for anyone.
 4. Money is never stuck with the creator. A sale either launches or refunds everyone, and anyone can move it along.
 
 ## Who could attack, and what stops them

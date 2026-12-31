@@ -399,7 +399,7 @@ function Result({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
     <section className="card">
       <h2>The pool is open</h2>
       <dl>
-        <dt>Raised, all of it in the pool</dt>
+        <dt>{sale.venue === "openfour" ? "Raised, 1% of it is OpenFour's fee" : "Raised, all of it in the pool"}</dt>
         <dd>{money(sale.raised, sale.quote)}</dd>
         <dt>Winners paid, pool opened at</dt>
         <dd>{money((sale.raised * 1_000_000n) / 500_000_000n, sale.quote)} per million</dd>

@@ -37,6 +37,21 @@
         "name": "Cleo",
         "key": "0x3851ba75ed6dd79e80407d736454291576cdc9f66ee7fb121b89720fa18b4b33",
         "sale": "0xCa2b1bc21279e617ad0161Eb12fC2fae3423ad2a"
+      },
+      {
+        "name": "Ada",
+        "key": "0xfa25d04ce4bc140250314dbc75658f7331ceb4abb2bae2f58e36316d9411e794",
+        "sale": "0x47AdBdc134c7a1756b60DFbf36F8c695c7981157"
+      },
+      {
+        "name": "Ben",
+        "key": "0x2d2775738dc3ec4043126634dc7b55b1a229360fbb3b1485f3aaa4ffdd7bd96a",
+        "sale": "0x47AdBdc134c7a1756b60DFbf36F8c695c7981157"
+      },
+      {
+        "name": "Cleo",
+        "key": "0xb54b855760a129a71a5afd33b4bf89affc66384ee8641a8450939dcccf26aaf5",
+        "sale": "0x47AdBdc134c7a1756b60DFbf36F8c695c7981157"
       }
     ],
     "openfour": {

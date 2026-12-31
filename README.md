@@ -8,7 +8,9 @@ pool opens at exactly that price.
 **[Open the app](https://samraddhsingh20.github.io/curtain/)** on BNB testnet. You can look at a finished sale through the
 eyes of its bidders without a wallet.
 
-Built with [Zama's FHEVM](https://docs.zama.org/protocol) and [Flap Pool Launch](https://github.com/flap-sh/FlapPoolLaunchVaultExample).
+Built with [Zama's FHEVM](https://docs.zama.org/protocol). Sales launch through
+[Flap Pool Launch](https://github.com/flap-sh/FlapPoolLaunchVaultExample) or through
+[OpenFour](https://github.com/four-meme-community/openfour-docs), the launch engine of Four.meme.
 
 ## The problem
 
@@ -26,7 +28,7 @@ raised.
 2. **Find the price.** After the deadline, anyone can call `resolve` and `requestReveal`. The contract looks for the
    highest step at which the bids still buy the whole sale, and works out how much of the bids at that step is filled.
 3. **Open the pool.** Zama's key holders decrypt the total raised and sign it. `launch` checks the signatures, creates
-   the token through Flap and puts the whole raise in the pool. Winners get 500 million tokens and the pool gets the
+   the token through Flap and puts the whole raise in the pool. (OpenFour, described below, does the same less its 1% fee.) Winners get 500 million tokens and the pool gets the
    other 500 million, so the opening price equals the price that winners paid.
 4. **Claim.** Every bidder gets encrypted tokens and an encrypted refund. Winners and losers look the same on chain.
 
@@ -80,7 +82,68 @@ On chain these numbers stay encrypted. We know them because all three bidders ar
 in `web/src/deployments.json`, so that anyone can open the sale in the app and look through their eyes.
 `web/testnet-sale.mjs` runs such a sale and makes this comparison.
 
-Another sale, [Open House](https://samraddhsingh20.github.io/curtain/#/sale/0xEfB94a543F4d1a03004c51bF3dA558EA20471C4a), takes bids until 14 January 2027.
+## Through OpenFour, for Four.meme
+
+OpenFour builds a launch from modules. Curtain adds a preset, "Sealed launch", in which the price comes from a sealed
+auction instead of a curve. The auction contract is the same one that launches through Flap. A small portal offers it
+the functions it expects and settles through OpenFour.
+
+```
+creator ──createToken──▶ OpenFour Core ──▶ token + vault + sealed modules     nobody can buy yet
+creator ──create───────▶ SealedLauncher ──binds──▶ OpenFourPortal
+bidders ──encrypted bids──▶ SealedLauncher ──price on encrypted totals (Zama)
+anyone  ──launch(total, proof)──▶ SealedLauncher ──raise──▶ OpenFourPortal ──buy all──▶ Core
+                                                                 Core ──migrates──▶ PancakeSwap V2 pool
+winners ◀──encrypted tokens── SealedLauncher ◀──sale half── OpenFourPortal
+```
+
+| Part | What it does |
+| --- | --- |
+| `SealedCurveModule` | Has no price until the auction has cleared. Then it quotes one trade: the whole sale half, at the clearing price. |
+| `SealedTradeModule` | Refuses every trade before the pool, except the auction's. Bots and the creator get the same answer. |
+| `SealedMigrateModule` | Opens the PancakeSwap V2 pool in the same transaction and locks the liquidity for good. |
+| `SealedPresetValidator` | Accepts only tokens with half the supply for sale and all modules bound to the portal. |
+| `OpenFourPortal` | Binds a token to one sale by its own creator, buys for the winners, and checks the pool before it accepts the launch. |
+
+Token, vault and Core are OpenFour's own.
+
+**The pool opens at the winners' price in spite of the fee.** OpenFour takes 1% of the raise. With the full half of the
+supply, the pool would open below the price that winners paid. So the pool gets fewer tokens in the same proportion, and
+the rest, about 1% of that half, is burned.
+
+**A real sale on BNB testnet.** [Foyer](https://samraddhsingh20.github.io/curtain/#/sale/0x47AdBdc134c7a1756b60DFbf36F8c695c7981157) ran with the same
+three bids as Velvet above, and every decrypted payout matches the plain-number auction again. Winners paid $2,399.93 for
+500 million tokens. The pool opened with $2,376.17 and 495,049,505 tokens, which is the same price.
+[Token creation](https://testnet.bscscan.com/tx/0xa09871aff41bfcaf8abf47d5f79fa9fa997f007ae70fb213f7db043c9d01653d),
+[launch](https://testnet.bscscan.com/tx/0xbf19ed932d25794ed65e786f4baabd598edb8ade165bc4136c96be80e9db6a62), [pool](https://testnet.bscscan.com/address/0x5e496eb5d45D15721F0959de0Aa41e9710f50786).
+
+**What is simulated.** Four.meme registers presets itself, after a review. Until then the app uses our own copy of
+OpenFour on BNB testnet, made with Four.meme's `fork-deploy` tool from its deployed code. There, a published key signs the
+creation of tokens in place of Four.meme's server, so that anyone can start a sale. The fork tests run the same preset on
+Four.meme's own testnet deployment.
+
+**What existed before, and what is new.** Uniform-price auctions, commit and reveal schemes, and sealed-bid examples for
+FHEVM existed. New here are the clearing on encrypted totals with an encrypted division, a launch in which only the total
+is ever revealed, a pool that opens at exactly that price, and the modules above. All code outside `vendor/` and `flap/`
+was written during the hackathon. Its libraries are listed at the end.
+
+**Who it is for.** Creators who want a real price instead of a race, and buyers who do not want to show bots and rivals
+what they would pay. **Next milestone:** Four.meme reviews the preset and registers it on its own testnet deployment, with
+a sale page in its interface.
+
+The source of these contracts and of the modules is verified on Sourcify. To set it up on your own copy of OpenFour: `DEPLOYER_KEY=0x... node tools/openfour.ts fork-deployment.json`.
+
+| Contract | Address |
+| --- | --- |
+| OpenFourPortal | [0x6364deb1a89bb5c66c491b07961cc2a0f05f370d](https://testnet.bscscan.com/address/0x6364deb1a89bb5c66c491b07961cc2a0f05f370d) |
+| SealedLauncherFactory for OpenFour | [0xc0f64a02ccc7aeef6d7e8e16bc1db665f72e86eb](https://testnet.bscscan.com/address/0xc0f64a02ccc7aeef6d7e8e16bc1db665f72e86eb) |
+| OpenFour Registry (our copy), preset 1798715293848 | [0x868CD2b4D4BAED0f6Eb2E68Be78e56fb10dcE531](https://testnet.bscscan.com/address/0x868CD2b4D4BAED0f6Eb2E68Be78e56fb10dcE531) |
+
+## Join a sale
+
+[Open House](https://samraddhsingh20.github.io/curtain/#/sale/0xEfB94a543F4d1a03004c51bF3dA558EA20471C4a), on Flap, and
+[Matinee](https://samraddhsingh20.github.io/curtain/#/sale/0xFA9e255378Fbe9499B57521A9D54c32982586003), on OpenFour, take bids until 14 January 2027. Test dollars are
+free in the app. You need a little test BNB for gas.
 
 ## Try it
 
@@ -101,7 +164,7 @@ and only there. Three test accounts are built in, so you need no wallet.
 
 ```sh
 npm test             # auction, refunds, privacy and access, with a fuzz test against a plain-number auction
-npm run test:fork    # a whole sale on a copy of BNB testnet, through Flap's real Portal
+npm run test:fork    # whole sales on a copy of BNB testnet, through Flap's Portal and Four.meme's OpenFour
 ```
 
 `web/e2e.mjs` plays a whole sale in a browser with three bidders: create, bid, settle, claim, decrypt and unwrap.
@@ -112,9 +175,11 @@ compute limits. Decryption needs the public testnet, so this check stops before 
 bids in a browser, from the built site and an injected wallet.
 
 The fork test launches through Flap's deployed Portal and checks that the pool holds exactly the raise and the sale's
-price. Encrypted values are simulated in that test.
+price. The OpenFour tests do the same on Four.meme's own testnet deployment, and also cover early trades, wrong tokens, a
+pair that someone opened first, a failed sale, and an engine that was changed to keep part of the raise. Encrypted
+values are simulated in these tests.
 
-The tests that do not need BNB testnet run on every push.
+All of them except the real-encryption checks run on GitHub.
 
 ## Deploy to BNB testnet
 
@@ -146,6 +211,9 @@ launcher that every sale copies.
 | Open the pool | 7.8M through Flap's Portal | |
 | Claim | 1.0M | 4.3M |
 
+Through OpenFour, opening the pool takes 6.4M gas, and creating the token before the sale takes 2.7M. The other
+steps cost the same.
+
 The cost of finding the price does not grow with the number of bids: each bid adds itself to 24 encrypted totals.
 
 ## Design notes
@@ -172,6 +240,7 @@ The cost of finding the price does not grow with the number of bids: each bid ad
 - `contracts/src/SealedLauncherFactory.sol`: creates sales, for Flap's Portal or directly
 - `contracts/src/ConfidentialBNB.sol`, `ConfidentialDollar.sol`, `ConfidentialToken.sol`: ERC-7984 wrappers
 - `contracts/src/demo/DemoPortal.sol`: a stand-in for Flap's Portal on the local chain
+- `contracts/src/openfour/`: the portal, three modules and validator for OpenFour. `vendor/` holds OpenFour's interfaces (MIT)
 - `contracts/src/flap/`: interfaces and base contracts from Flap's example (MIT)
 - `web/`: the app
 - `tools/`: local chain and deployment
