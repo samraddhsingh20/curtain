@@ -6,7 +6,7 @@ Sealed-bid token launches on BNB Chain. Bids stay encrypted, everyone who wins p
 pool opens at exactly that price.
 
 **[Open the app](https://samraddhsingh20.github.io/curtain/)** on BNB testnet. You can look at a finished sale through the
-eyes of its bidders without a wallet.
+eyes of its bidders without a wallet. [Watch the demo](https://x.com/samraddh20/status/2138603813212918132).
 
 Built with [Zama's FHEVM](https://docs.zama.org/protocol). Sales launch through
 [Flap Pool Launch](https://github.com/flap-sh/FlapPoolLaunchVaultExample) or through
