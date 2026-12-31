@@ -44,7 +44,8 @@ await c.pub.request({
 
 const wbnb = await deployContract(c, "MockWBNB", [], "Mocks");
 const router = await deployContract(c, "LocalRouter", [wbnb]);
-const deployment = await deploy(c, wbnb, router);
+const usd = await deployContract(c, "MockDollar", [], "Mocks");
+const deployment = await deploy(c, { wbnb, usd }, router);
 mkdirSync(`${root}web/public`, { recursive: true });
 writeFileSync(settings, JSON.stringify(deployment, null, 2));
 console.log("Local chain ready on http://127.0.0.1:8545. Start the app with: npm run dev --prefix web");

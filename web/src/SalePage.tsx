@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAddress, isAddress, type Address } from "viem";
+import { guestWallets, permissions } from "./chain";
 import type { Ctx } from "./App";
-import { bnb, duration, explain, parseBnb, short, tokens } from "./format";
+import { duration, explain, money, parseAmount, plain, short, tokens } from "./format";
 import { status } from "./Home";
 import {
   Stage,
@@ -9,26 +10,33 @@ import {
   balance,
   claim,
   decryptBid,
+  mintDollars,
   placeBid,
+  poolHoldings,
+  publicBalance,
   readBids,
   readSale,
+  readable,
+  shareBid,
   suggestCover,
   unwrapAll,
   type Bid,
   type Sale,
 } from "./sale";
 
+const unit = (s: Sale) => (s.quote.symbol === "USD" ? "dollars" : s.quote.symbol);
+
 type Opened = Awaited<ReturnType<typeof decryptBid>>;
 
-/** Runs one action at a time and keeps its error next to the button. */
+/** Runs one action at a time and keeps its error next to the button. The action can report progress. */
 function useAction(after: () => Promise<void>) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const run = async (label: string, action: () => Promise<unknown>) => {
+  const run = async (label: string, action: (say: (what: string) => void) => Promise<unknown>) => {
     setBusy(label);
     setError("");
     try {
-      await action();
+      await action(setBusy);
       await after();
     } catch (e) {
       setError(explain(e));
@@ -49,6 +57,7 @@ export function SalePage({ ctx, address }: { ctx: Ctx; address: Address }) {
   const [skew, setSkew] = useState(0);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [step, setStep] = useState(5);
+  const [mine, setMine] = useState<Bid[]>([]);
   const seen = useRef("");
 
   const load = useCallback(async () => {
@@ -71,13 +80,22 @@ export function SalePage({ ctx, address }: { ctx: Ctx; address: Address }) {
     };
   }, [load, net.local]);
 
+  // Only another wallet empties the list. A refresh must not close bids that were opened.
+  useEffect(() => setMine([]), [wallet]);
+  useEffect(() => {
+    let current = true;
+    if (wallet) readable(pub, permissions(net), bids, wallet.address).then((b) => current && setMine(b)).catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [pub, net, bids, wallet]);
+
   if (error && !sale) return <p className="error">{error}</p>;
   if (!sale) return <p>Loading the sale…</p>;
 
   const time = now + skew;
   const open = sale.stage === Stage.Bidding && time < sale.deadline;
   const label = status(sale, time);
-  const mine = wallet ? bids.filter((b) => b.bidder.toLowerCase() === wallet.address.toLowerCase()) : [];
 
   return (
     <>
@@ -90,6 +108,11 @@ export function SalePage({ ctx, address }: { ctx: Ctx; address: Address }) {
       <p className="muted facts">
         {open && <span>{duration(sale.deadline - time)} left</span>}
         <span>{sale.bidCount === 1 ? "1 sealed bid" : `${sale.bidCount} sealed bids`}</span>
+        {open && sale.bidderCount < sale.minBidders && (
+          <span>
+            {sale.bidderCount} of at least {sale.minBidders} bidders
+          </span>
+        )}
         <span>{sale.taxBps / 100}% trading tax</span>
         <span>Created by {short(sale.creator)}</span>
       </p>
@@ -103,14 +126,83 @@ export function SalePage({ ctx, address }: { ctx: Ctx; address: Address }) {
           {sale.stage === Stage.Refunding && (
             <section className="card">
               <h2>The sale did not go through</h2>
-              <p>Every bid is refunded in full, as confidential BNB. No amounts are shown to anyone else.</p>
+              <p>Every bid is refunded in full, to the bidder's confidential balance. No amounts are shown to anyone else.</p>
             </section>
           )}
+          <Guests ctx={ctx} sale={sale} />
           {wallet && mine.length > 0 && <MyBids ctx={ctx} sale={sale} bids={mine} reload={load} />}
           {sale.stage >= Stage.Launched && wallet && <Holdings ctx={ctx} sale={sale} />}
         </div>
       </div>
+      {bids.length > 0 && <Audience ctx={ctx} sale={sale} bids={bids} mine={mine} />}
     </>
+  );
+}
+
+/** Lets anyone look through the eyes of a bidder, without a wallet. */
+function Guests({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
+  const guests = useMemo(() => guestWallets(ctx.net, ctx.pub, sale.address), [ctx.net, ctx.pub, sale.address]);
+  if (!guests.length || (ctx.wallet && !ctx.wallet.guest)) return null;
+  return (
+    <section className="card">
+      <h2>Look through a bidder's eyes</h2>
+      <p>
+        These bidders made their keys public for this demo. Pick one, then press "Show to me" to decrypt that bid in your
+        browser. The other bids stay sealed for them too.
+      </p>
+      <span className="row">
+        {guests.map((g) => (
+          <button key={g.address} className="quiet" aria-pressed={ctx.wallet?.address === g.address} onClick={() => ctx.lookAs(g)}>
+            {g.name}
+          </button>
+        ))}
+      </span>
+    </section>
+  );
+}
+
+/** Every bid as the chain shows it. */
+function Audience({ ctx, sale, bids, mine }: { ctx: Ctx; sale: Sale; bids: Bid[]; mine: Bid[] }) {
+  const guests = useMemo(() => guestWallets(ctx.net, ctx.pub, sale.address), [ctx.net, ctx.pub, sale.address]);
+  const name = (a: Address) => guests.find((g) => g.address.toLowerCase() === a.toLowerCase())?.name;
+  const sealed = (what: string, handle: string) => (
+    <span className="folds cell" role="img" aria-label={`${what}: sealed`} title={`Encrypted as ${handle}`} />
+  );
+  return (
+    <section className="audience">
+      <h2>What everyone sees</h2>
+      <p className="muted">
+        This is all the chain shows about the bids. The curtains are encrypted values. Winners and losers look the same.
+      </p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Bidder</th>
+              <th>Highest price</th>
+              <th>Amount</th>
+              <th>Tokens won</th>
+              <th>Refund</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bids.slice(0, 50).map((b) => (
+              <tr key={b.id}>
+                <td>
+                  {name(b.bidder) ? `${name(b.bidder)}, ` : ""}
+                  {short(b.bidder)}
+                  {mine.some((m) => m.id === b.id) && <small> (you can open this one)</small>}
+                </td>
+                <td>{sealed("Highest price", b.step)}</td>
+                <td>{sealed("Amount", b.amount)}</td>
+                <td>{b.claimed && sale.stage === Stage.Launched ? sealed("Tokens won", b.tokens) : "Not claimed"}</td>
+                <td>{b.claimed ? sealed("Refund", b.refund) : "Not claimed"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -137,34 +229,45 @@ function Ladder({ sale, step, onStep }: { sale: Sale; step: number | null; onSte
             <li key={i} className={done && line !== -1 && i >= line ? "over" : step !== null && i <= step ? "accepted" : ""}>
               {done && i === line - 1 && (
                 <div className="price">
-                  {bnb(sale.raised)} BNB raised · value {bnb(sale.raised * 2n)} BNB
+                  {money(sale.raised, sale.quote)} raised · value {money(sale.raised * 2n, sale.quote)}
                 </div>
               )}
               <button disabled={step === null} aria-pressed={i === step} onClick={() => onStep(i)}>
-                <span>{bnb(raise * 2n, 3)}</span>
+                <span>{plain(raise * 2n, sale.quote, 3)}</span>
                 <span className="folds" aria-hidden="true" />
               </button>
             </li>
           ))}
       </ol>
-      <p className="muted">Value of all one billion tokens, in BNB.</p>
+      <p className="muted">Value of all one billion tokens, in {unit(sale)}.</p>
     </section>
   );
 }
 
 function BidForm({ ctx, sale, step, setStep, reload }: { ctx: Ctx; sale: Sale; step: number; setStep: (i: number) => void; reload: () => Promise<void> }) {
   const { wallet, askWallet, pub } = ctx;
+  const q = sale.quote;
+  const dollars = q.symbol === "USD";
   const [text, setText] = useState("");
   const [coverText, setCoverText] = useState("");
+  const [hidden, setHidden] = useState(false);
   const [placed, setPlaced] = useState(false);
-  const { busy, error, run } = useAction(reload);
+  const [owned, setOwned] = useState<bigint | null>(null);
+  const refresh = useCallback(async () => {
+    setOwned(wallet ? await publicBalance(pub, wallet, q) : null);
+  }, [pub, wallet, q]);
+  useEffect(() => void refresh().catch(() => {}), [refresh]);
+  const { busy, error, run } = useAction(async () => {
+    await Promise.all([reload(), refresh()]);
+  });
 
-  const amount = parseBnb(text);
-  const cover = coverText ? parseBnb(coverText) : amount ? suggestCover(amount) : null;
+  const amount = parseAmount(text, q);
+  const cover = hidden ? 0n : coverText ? parseAmount(coverText, q) : amount ? suggestCover(amount) : null;
+  const short = !hidden && owned !== null && cover !== null && cover > owned;
   const problem =
     text && amount === null
-      ? "Enter an amount such as 0.05."
-      : amount !== null && cover !== null && cover < amount
+      ? `Enter an amount such as ${dollars ? "500" : "0.05"}.`
+      : !hidden && amount !== null && cover !== null && cover < amount
         ? "The cover must be at least as large as the bid."
         : "";
 
@@ -175,9 +278,9 @@ function BidForm({ ctx, sale, step, setStep, reload }: { ctx: Ctx; sale: Sale; s
         onSubmit={(e) => {
           e.preventDefault();
           if (!wallet) return askWallet();
-          if (!amount || !cover || problem) return;
-          void run("Sealing your bid…", async () => {
-            await placeBid(pub, wallet, sale, step, amount, cover);
+          if (!amount || cover === null || problem) return;
+          void run("Preparing…", async (say) => {
+            await placeBid(pub, wallet, sale, step, amount, cover, say);
             setText("");
             setCoverText("");
             setPlaced(true);
@@ -185,33 +288,61 @@ function BidForm({ ctx, sale, step, setStep, reload }: { ctx: Ctx; sale: Sale; s
         }}
       >
         <label>
-          Highest value you accept, in BNB
+          Highest value you accept for all tokens, in {unit(sale)}
           <span className="range">
             <input type="range" min={0} max={sale.steps.length - 1} value={step} onChange={(e) => setStep(Number(e.target.value))} />
-            <output>{bnb(sale.steps[step] * 2n, 3)}</output>
+            <output>{plain(sale.steps[step] * 2n, q, 3)}</output>
           </span>
         </label>
         <label>
-          Your bid in BNB
-          <input inputMode="decimal" placeholder="0.05" value={text} onChange={(e) => { setText(e.target.value); setPlaced(false); }} />
+          Your bid in {unit(sale)}
+          <input inputMode="decimal" placeholder={dollars ? "500" : "0.05"} value={text} onChange={(e) => { setText(e.target.value); setPlaced(false); }} />
           <small>Hidden. Only you can read it later.</small>
         </label>
         <label>
-          BNB to send as cover
-          <input
-            inputMode="decimal"
-            placeholder={cover ? bnb(cover) : "0.1"}
-            value={coverText}
-            onChange={(e) => setCoverText(e.target.value)}
-          />
-          <small>Public. The part above your bid comes back at once, as confidential BNB.</small>
+          Hide the amount
+          <select value={hidden ? "balance" : "cover"} onChange={(e) => setHidden(e.target.value === "balance")}>
+            <option value="cover">Inside a larger public payment</option>
+            <option value="balance">Completely, paid from my confidential balance</option>
+          </select>
+          {hidden && (
+            <small>
+              Uses money you got back from an earlier bid or refund. If the balance is too small, the bid counts as zero.
+            </small>
+          )}
         </label>
+        {!hidden && (
+          <label>
+            Payment to send as cover
+            <input
+              inputMode="decimal"
+              placeholder={cover ? plain(cover, q) : dollars ? "1000" : "0.1"}
+              value={coverText}
+              onChange={(e) => setCoverText(e.target.value)}
+            />
+            <small>Public. The part above your bid comes back at once, to your confidential balance.</small>
+          </label>
+        )}
         {problem && <p className="error">{problem}</p>}
         {error && <p className="error">{error}</p>}
         {placed && !busy && <p className="good">Your bid is sealed.</p>}
-        <button className="button" disabled={Boolean(busy) || (Boolean(wallet) && (!amount || Boolean(problem)))}>
-          {busy || (wallet ? "Seal the bid" : "Connect wallet")}
-        </button>
+        {wallet && dollars && short && !wallet.guest ? (
+          <>
+            <p>You have {money(owned!, q)} in test dollars. They are free.</p>
+            <button
+              type="button"
+              className="button"
+              disabled={Boolean(busy)}
+              onClick={() => run("Getting test dollars…", () => mintDollars(pub, wallet, q, (cover! / 10n ** 10n + 1n) * 10n ** 10n))}
+            >
+              {busy || "Get test dollars"}
+            </button>
+          </>
+        ) : (
+          <button className="button" disabled={Boolean(busy) || (Boolean(wallet) && (!amount || Boolean(problem)))}>
+            {busy || (wallet ? "Seal the bid" : "Connect wallet")}
+          </button>
+        )}
         <p className="muted">
           Everyone who wins pays the same price, never more than their own limit. A sealed bid cannot be taken back.
         </p>
@@ -253,6 +384,8 @@ function Settle({ ctx, sale, reload }: { ctx: Ctx; sale: Sale; reload: () => Pro
 }
 
 function Result({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
+  const [holds, setHolds] = useState<{ quote: bigint; tokens: number }>();
+  useEffect(() => void poolHoldings(ctx.pub, sale).then(setHolds).catch(() => {}), [ctx.pub, sale.address, sale.pool]);
   const explorer = ctx.net.chain.blockExplorers?.default.url;
   const link = (a: Address) =>
     explorer && !ctx.net.local ? (
@@ -267,9 +400,17 @@ function Result({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
       <h2>The pool is open</h2>
       <dl>
         <dt>Raised, all of it in the pool</dt>
-        <dd>{bnb(sale.raised)} BNB</dd>
-        <dt>Price winners paid and the pool opened at</dt>
-        <dd>{bnb((sale.raised * 1_000_000n) / 500_000_000n)} BNB per million</dd>
+        <dd>{money(sale.raised, sale.quote)}</dd>
+        <dt>Winners paid, pool opened at</dt>
+        <dd>{money((sale.raised * 1_000_000n) / 500_000_000n, sale.quote)} per million</dd>
+        {holds && (
+          <>
+            <dt>In the pool now</dt>
+            <dd>
+              {money(holds.quote, sale.quote, 7)} and {plain(BigInt(holds.tokens), { symbol: "", decimals: 0 }, 9)} {sale.symbol}
+            </dd>
+          </>
+        )}
         <dt>Token</dt>
         <dd>{link(sale.token)}</dd>
         <dt>Confidential version</dt>
@@ -286,22 +427,27 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
   const [opened, setOpened] = useState<Record<string, Opened>>({});
   const { busy, error, run } = useAction(reload);
   const over = sale.stage >= Stage.Launched;
+  const mine = bids.filter((b) => b.bidder.toLowerCase() === wallet.address.toLowerCase());
+  const [sharing, setSharing] = useState<number | null>(null);
+  const [viewer, setViewer] = useState("");
+  const [shared, setShared] = useState(false);
   // A claim adds results, so an opened bid is closed again by it.
   const key = (b: Bid) => `${wallet.address}/${b.id}/${b.claimed}`;
 
   return (
     <section className="card">
-      <h2>Your bids</h2>
+      <h2>{mine.length === bids.length ? "Your bids" : "Bids you can read"}</h2>
       <ul className="mybids">
         {bids.map((b) => {
           const o = opened[key(b)];
           return (
             <li key={b.id}>
+              {!mine.includes(b) && <p className="muted">Shared with you by {short(b.bidder)}</p>}
               {o ? (
                 <dl>
                   <dt>Bid</dt>
                   <dd>
-                    {bnb(o.amount)} BNB, up to a value of {bnb(sale.steps[o.step] * 2n, 3)} BNB
+                    {money(o.amount, sale.quote)}, up to a value of {money(sale.steps[o.step] * 2n, sale.quote, 3)}
                   </dd>
                   {o.tokens !== undefined && (
                     <>
@@ -312,7 +458,7 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
                   {o.refund !== undefined && (
                     <>
                       <dt>Refunded</dt>
-                      <dd>{bnb(o.refund)} BNB</dd>
+                      <dd>{money(o.refund, sale.quote)}</dd>
                     </>
                   )}
                 </dl>
@@ -320,7 +466,7 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
                 <span className="folds wide" role="img" aria-label="Sealed" />
               )}
               <span className="row">
-                {over && !b.claimed && (
+                {over && !b.claimed && !wallet.guest && (
                   <button className="button" disabled={Boolean(busy)} onClick={() => run("Claiming…", () => claim(ctx.pub, wallet, sale, b.id))}>
                     {sale.stage === Stage.Launched ? "Claim" : "Get refund"}
                   </button>
@@ -331,7 +477,7 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
                     disabled={Boolean(busy)}
                     onClick={() =>
                       run("Decrypting…", async () => {
-                        const value = await decryptBid(wallet, sale, b, ctx.net.deployment.cBNB);
+                        const value = await decryptBid(ctx.pub, permissions(ctx.net), wallet, sale, b);
                         setOpened((all) => ({ ...all, [key(b)]: value }));
                       })
                     }
@@ -339,7 +485,36 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
                     Show to me
                   </button>
                 )}
+                {o && mine.includes(b) && !wallet.guest && (
+                  <button className="quiet" disabled={Boolean(busy)} onClick={() => { setSharing(sharing === b.id ? null : b.id); setShared(false); }}>
+                    Share
+                  </button>
+                )}
               </span>
+              {sharing === b.id && (
+                <>
+                  <label>
+                    Let one address read this bid
+                    <input placeholder="0x…" value={viewer} onChange={(e) => { setViewer(e.target.value); setShared(false); }} spellCheck={false} />
+                    <small>
+                      For example an auditor. {b.claimed ? "It includes the result." : "Share again after the claim to include the result."} It cannot be undone.
+                    </small>
+                  </label>
+                  <button
+                    className="button"
+                    disabled={Boolean(busy) || !isAddress(viewer.trim())}
+                    onClick={() =>
+                      run("Sharing…", async () => {
+                        await shareBid(ctx.pub, wallet, sale, b.id, getAddress(viewer.trim()));
+                        setShared(true);
+                      })
+                    }
+                  >
+                    Share this bid
+                  </button>
+                  {shared && !busy && <p className="good">Shared. They can open it on this page.</p>}
+                </>
+              )}
             </li>
           );
         })}
@@ -353,12 +528,12 @@ function MyBids({ ctx, sale, bids, reload }: { ctx: Ctx; sale: Sale; bids: Bid[]
 
 function Holdings({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
   const wallet = ctx.wallet!;
-  const [held, setHeld] = useState<{ bnb: bigint; tokens: bigint } | null>(null);
+  const [held, setHeld] = useState<{ cash: bigint; tokens: bigint } | null>(null);
   const [to, setTo] = useState("");
   const launched = sale.stage === Stage.Launched;
   const read = async () =>
     setHeld({
-      bnb: await balance(ctx.pub, wallet, ctx.net.deployment.cBNB),
+      cash: await balance(ctx.pub, wallet, sale.quote.cash),
       tokens: launched ? await balance(ctx.pub, wallet, sale.cToken) : 0n,
     });
   const { busy, error, run } = useAction(async () => {});
@@ -383,13 +558,14 @@ function Holdings({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
                 <dd>{tokens(held.tokens)}</dd>
               </>
             )}
-            <dt>BNB</dt>
-            <dd>{bnb(held.bnb)}</dd>
+            <dt>{sale.quote.symbol}</dt>
+            <dd>{money(held.cash, sale.quote)}</dd>
           </dl>
+          {!wallet.guest && (<>
           <label>
             Unwrap to
             <input placeholder={wallet.address} value={to} onChange={(e) => setTo(e.target.value)} spellCheck={false} />
-            <small>Unwrapping shows the amount and the address. BNB arrives as WBNB.</small>
+            <small>Unwrapping shows the amount and the address.{sale.quote.symbol === "BNB" && " BNB arrives as WBNB."}</small>
           </label>
           {!target && <p className="error">That is not an address.</p>}
           <span className="row">
@@ -398,10 +574,11 @@ function Holdings({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
                 Unwrap {sale.symbol}
               </button>
             )}
-            <button className="quiet" disabled={Boolean(busy) || !target || held.bnb === 0n} onClick={() => unwrap(ctx.net.deployment.cBNB)}>
-              Unwrap BNB
+            <button className="quiet" disabled={Boolean(busy) || !target || held.cash === 0n} onClick={() => unwrap(sale.quote.cash)}>
+              Unwrap {sale.quote.symbol}
             </button>
           </span>
+          </>)}
         </>
       ) : (
         <button className="quiet" disabled={Boolean(busy)} onClick={() => run("Decrypting…", read)}>

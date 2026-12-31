@@ -15,7 +15,7 @@ import { Home } from "./Home";
 import { NewSale } from "./NewSale";
 import { SalePage } from "./SalePage";
 
-export type Ctx = { net: Net; pub: Pub; wallet: Wallet | null; askWallet: () => void };
+export type Ctx = { net: Net; pub: Pub; wallet: Wallet | null; askWallet: () => void; lookAs: (w: Wallet) => void };
 
 const route = () => location.hash.replace(/^#\/?/, "").split("/");
 
@@ -39,7 +39,7 @@ export function App() {
   const askWallet = useCallback(() => setChoosing(true), []);
 
   if (net === undefined) return null;
-  const ctx = net && pub ? { net, pub, wallet, askWallet } : null;
+  const ctx = net && pub ? { net, pub, wallet, askWallet, lookAs: setWallet } : null;
 
   return (
     <>
@@ -52,7 +52,7 @@ export function App() {
           <a href="#/new">New sale</a>
           {net && (
             <button className="quiet" onClick={askWallet}>
-              {wallet ? `${net.local ? wallet.name : short(wallet.address)}` : "Connect wallet"}
+              {wallet?.guest ? `Looking as ${wallet.name}` : wallet ? (net.local ? wallet.name : short(wallet.address)) : "Connect wallet"}
             </button>
           )}
         </nav>
@@ -60,8 +60,8 @@ export function App() {
       {net && (
         <p className="notice">
           {net.local
-            ? "Local demo chain. Test BNB only, and values here are simulated, not encrypted. BNB testnet uses real encryption."
-            : `BNB testnet. Test BNB only, not audited.${net.deployment.demoPortal ? " Pools open through our demo stand-in for Flap's Portal, which needs larger sales." : ""}`}
+            ? "Local demo chain. Values here are simulated, not encrypted. BNB testnet uses real encryption."
+            : "BNB testnet, with test money only. Bids are really encrypted and pools open on Flap's Portal. Not audited."}
         </p>
       )}
       <main>

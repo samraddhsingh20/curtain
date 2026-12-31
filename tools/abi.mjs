@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const root = new URL("..", import.meta.url);
-const names = ["SealedLauncher", "SealedLauncherFactory", "ConfidentialBNB", "ConfidentialToken"];
+const names = ["SealedLauncher", "SealedLauncherFactory", "ConfidentialToken"];
 const lines = names.map((name) => {
   const { abi } = JSON.parse(readFileSync(new URL(`contracts/out/${name}.sol/${name}.json`, root), "utf8"));
   const own = abi.filter((entry) => entry.type !== "constructor");

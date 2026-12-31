@@ -26,7 +26,9 @@ async function expectText(text) {
 async function bid(who, step, amount) {
   await use(who);
   await page.locator(".card input[type=range]").fill(String(step));
-  await page.getByPlaceholder("0.05").fill(amount);
+  await page.getByPlaceholder("500").fill(amount);
+  await button("Get test dollars").click();
+  await button("Seal the bid").waitFor();
   if (who === "Ada") await shot("2-bid");
   await button("Seal the bid").click();
   await expectText("Your bid is sealed.");
@@ -39,17 +41,23 @@ try {
   await page.getByRole("link", { name: "New sale" }).click();
   await page.getByLabel("Token name").fill("Velvet Test");
   await page.getByLabel("Symbol").fill("VELVET");
-  await page.getByLabel(/Minimum raise/).fill("1");
+  await page.getByLabel(/Minimum raise/).fill("2,000");
   await shot("1b-new");
   await button("Create the sale").click();
   await page.waitForURL(/#\/sale\//);
 
-  // Values are twice the raise. Ada and Ben cover the 1.2 BNB step, nobody covers 1.44.
-  await bid("Ada", 3, "1");
-  await bid("Ben", 1, "1");
-  await bid("Cleo", 0, "1");
-  await button("Show to me").first().click();
-  await expectText("1 BNB, up to a value of 2 BNB");
+  // Values are twice the raise. Ada and Ben cover the $2,400 step, nobody covers $2,880.
+  await bid("Ada", 3, "2000");
+  await expectText("1 of at least 3 bidders");
+  await bid("Ben", 1, "2000");
+  await bid("Cleo", 0, "2000");
+  // A second bid from the change that came back, with no public number at all.
+  await page.getByLabel("Hide the amount").selectOption("balance");
+  await page.getByPlaceholder("500").fill("250");
+  await button("Seal the bid").click();
+  await expectText("Your bid is sealed.");
+  await button("Show to me").last().click();
+  await expectText("$250, up to a value of $4,000");
 
   await rpc("evm_increaseTime", [600]);
   await rpc("evm_mine");
@@ -60,18 +68,31 @@ try {
   await button("Open the pool").click();
   await expectText("The pool is open");
 
+  await expectText("500,000,000 VELVET");
   for (const [who, result] of [["Cleo", /Nothing this time/], ["Ben", /[\d,]+ VELVET$/], ["Ada", /[\d,]+ VELVET$/]]) {
     await use(who);
-    await button("Claim").click();
-    await button("Claim").waitFor({ state: "detached" });
+    await button("Claim").first().waitFor();
+    for (let left = await button("Claim").count(); left > 0; left--) {
+      await button("Claim").first().click();
+      await page.waitForFunction((n) => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Claim").length < n, left);
+    }
     await button("Show to me").first().click();
-    await page.locator(".mybids dd").filter({ hasText: result }).waitFor();
-    console.log(who, (await page.locator(".mybids dl").innerText()).replace(/\n+/g, " "));
+    await page.locator(".mybids dd").filter({ hasText: result }).first().waitFor();
+    console.log(who, (await page.locator(".mybids dl").first().innerText()).replace(/\n+/g, " "));
   }
+  await button("Share").click();
+  await page.getByPlaceholder("0x…").fill("0x90F79bf6EB2c4f870365E785982E1f101E93b906"); // Cleo
+  await button("Share this bid").click();
+  await expectText("Shared. They can open it");
+  await shot("4a-share");
   await button("Show to me").click();
   await button("Unwrap VELVET").click();
   await page.locator("dl", { hasText: "VELVET" }).locator("dd").filter({ hasText: /^0$/ }).first().waitFor();
   await shot("4-result");
+  await use("Cleo");
+  await expectText("Shared with you by");
+  await button("Show to me").first().click();
+  await expectText("$2,000, up to a value of $6,910");
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("5-phone");
   await page.goto("http://localhost:4199/#/");

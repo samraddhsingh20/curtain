@@ -2,6 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
+import {IWBNB} from "src/ConfidentialBNB.sol";
 
 /// @dev Holds liquidity for the local demo, where PancakeSwap does not exist. There is no trading.
 contract LocalRouter {
@@ -22,6 +23,7 @@ contract LocalRouter {
         returns (uint256, uint256, uint256)
     {
         IERC20(token).transferFrom(msg.sender, address(this), amount);
+        IWBNB(WETH).deposit{value: msg.value}();
         getPair[token][WETH] = address(this);
         return (amount, msg.value, 0);
     }

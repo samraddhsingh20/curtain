@@ -2,17 +2,22 @@ import type { Address } from "viem";
 
 const number = (digits: number) => new Intl.NumberFormat("en-US", { maximumSignificantDigits: digits });
 
-/** Gwei to a readable BNB amount. */
-export const bnb = (gwei: bigint, digits = 5) => number(digits).format(Number(gwei) / 1e9);
+type Unit = { symbol: string; decimals: number };
+
+/** An amount without its unit. */
+export const plain = (units: bigint, q: Unit, digits = 5) => number(digits).format(Number(units) / 10 ** q.decimals);
+/** "$1,920" or "0.05 BNB". */
+export const money = (units: bigint, q: Unit, digits = 5) =>
+  q.symbol === "USD" ? `$${plain(units, q, digits)}` : `${plain(units, q, digits)} ${q.symbol}`;
 /** Units of a confidential token (6 decimals) to whole tokens. */
 export const tokens = (units: bigint) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Number(units) / 1e6);
 export const short = (a: Address) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-/** Text to gwei, or null when it is not an amount. */
-export function parseBnb(text: string): bigint | null {
-  const match = /^\s*(\d*)(?:[.,](\d{0,9}))?\s*$/.exec(text);
-  if (!match || !(match[1] || match[2])) return null;
-  return BigInt(match[1] || "0") * 1_000_000_000n + BigInt((match[2] ?? "").padEnd(9, "0"));
+/** Text to units, or null when it is not an amount. "1,500" is fifteen hundred. */
+export function parseAmount(text: string, q: Unit): bigint | null {
+  const match = /^\s*\$?(\d*)(?:\.(\d*))?\s*$/.exec(text.replace(/,(?=\d{3}(\D|$))/g, "").replace(",", "."));
+  if (!match || !(match[1] || match[2]) || (match[2] ?? "").length > q.decimals) return null;
+  return BigInt(match[1] || "0") * 10n ** BigInt(q.decimals) + BigInt((match[2] ?? "").padEnd(q.decimals, "0"));
 }
 
 export function duration(seconds: number): string {
@@ -26,6 +31,8 @@ export function duration(seconds: number): string {
   return `${seconds} s`;
 }
 
+export const GUEST = "This demo bidder can only look. Connect your own wallet to take part.";
+
 /** The part of an error that a person can act on. */
 export function explain(e: unknown): string {
   console.warn(e);
@@ -38,6 +45,7 @@ export function explain(e: unknown): string {
     AlreadyClaimed: "This bid was already paid out.",
   };
   if (name && known[name]) return known[name];
+  if (error.message === GUEST) return GUEST;
   const text = error.shortMessage ?? error.message ?? String(e);
   if (/user (rejected|denied)/i.test(text)) return "You declined in the wallet.";
   if (/insufficient funds|exceeds the balance/i.test(text)) return "The wallet does not have enough BNB for this.";

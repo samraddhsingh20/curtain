@@ -15,19 +15,13 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { anvil, bscTestnet } from "viem/chains";
+import type { Deployment } from "./deployment.ts";
 import deployments from "./deployments.json";
 
-export type Deployment = {
-  chainId: number;
-  factory: Address;
-  cBNB: Address;
-  portal: Address;
-  tokenImplementation: Address;
-  demoPortal: boolean;
-  fromBlock: number;
-};
+export type { Deployment, Quote } from "./deployment.ts";
 
-export type Wallet = { address: Address; client: WalletClient; sdk: ZamaSDK; name: string };
+/** A guest is a bidder of a finished sale whose key is public. It can look, but it has no BNB to act. */
+export type Wallet = { address: Address; client: WalletClient; sdk: ZamaSDK; name: string; guest?: boolean };
 
 const TESTNET_RPC = "https://bsc-testnet-rpc.publicnode.com";
 const LOCAL_RPC = "http://127.0.0.1:8545";
@@ -49,10 +43,7 @@ export async function findNet(): Promise<Net | null> {
       .catch(() => null);
     if (local) return { deployment: local, chain: anvil, local: true, rpc: LOCAL_RPC };
   }
-  const list = deployments as Deployment[];
-  // `?portal=flap` shows sales that open on Flap's own Portal.
-  const wantFlap = new URLSearchParams(location.search).get("portal") === "flap";
-  const found = list.find((d) => d.demoPortal !== wantFlap) ?? list[0];
+  const found = (deployments as unknown as Deployment[])[0] as Deployment | undefined;
   return found ? { deployment: found, chain: bscTestnet, local: false, rpc: TESTNET_RPC } : null;
 }
 
@@ -76,13 +67,22 @@ function sdkFor(net: Net, pub: Pub, client: WalletClient, ethereum?: EIP1193Prov
   );
 }
 
-export function localWallets(net: Net, pub: Pub): Wallet[] {
-  return LOCAL_KEYS.map(([name, key]) => {
-    const account = privateKeyToAccount(key);
-    const client = createWalletClient({ account, chain: net.chain, transport: http(net.rpc) });
-    return { name, address: account.address, client, sdk: sdkFor(net, pub, client) };
-  });
+function keyWallet(net: Net, pub: Pub, name: string, key: Hex): Wallet {
+  const account = privateKeyToAccount(key);
+  const client = createWalletClient({ account, chain: net.chain, transport: http(net.rpc) });
+  return { name, address: account.address, client, sdk: sdkFor(net, pub, client) };
 }
+
+export const localWallets = (net: Net, pub: Pub): Wallet[] => LOCAL_KEYS.map(([name, key]) => keyWallet(net, pub, name, key));
+
+export function guestWallets(net: Net, pub: Pub, sale: Address): Wallet[] {
+  const guests = (net.deployment.guests ?? []).filter((g) => g.sale.toLowerCase() === sale.toLowerCase());
+  return guests.map((g) => ({ ...keyWallet(net, pub, g.name, g.key), guest: true }));
+}
+
+/** The contract that records who may decrypt what. */
+export const permissions = (net: Net): Address =>
+  (net.local ? fheAnvil : fheBscTestnet).aclContractAddress as Address;
 
 export type Announced = { info: { uuid: string; name: string; icon: string }; provider: EIP1193Provider };
 

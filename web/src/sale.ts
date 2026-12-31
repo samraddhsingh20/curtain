@@ -1,8 +1,14 @@
-import { bytesToHex, concat, decodeEventLog, hexToBytes, keccak256, type Address, type Hex } from "viem";
+import { bytesToHex, concat, decodeEventLog, hexToBytes, keccak256, parseAbi, zeroAddress, type Address, type Hex } from "viem";
 import { confidentialTokenAbi, sealedLauncherAbi, sealedLauncherFactoryAbi } from "./abi.ts";
-import type { Deployment, Net, Pub, Wallet } from "./chain.ts";
+import type { Deployment, Net, Pub, Quote, Wallet } from "./chain.ts";
+import { GUEST } from "./format.ts";
 
-export const GWEI = 1_000_000_000n;
+const dollarAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address, address) view returns (uint256)",
+  "function approve(address, uint256) returns (bool)",
+  "function mint(address, uint256)",
+]);
 export const STEPS = 24;
 export const SALE_TOKENS = 500_000_000;
 const ZERO = `0x${"0".repeat(64)}`;
@@ -16,10 +22,13 @@ export type Sale = {
   meta: string;
   taxBps: number;
   creator: Address;
+  quote: Quote;
+  minBidders: number;
+  bidderCount: number;
   stage: number;
   deadline: number;
   bidCount: number;
-  /** Raise at each step, in gwei. */
+  /** Raise at each step, in units of the quote. */
   steps: bigint[];
   raised: bigint;
   token: Address;
@@ -55,12 +64,13 @@ export async function readSale(pub: Pub, d: Deployment, address: Address): Promi
   // Anyone could link to a look-alike contract that keeps the money.
   if (!known) throw new Error("This address is not a sale made by Curtain.");
   const c = { address, abi: sealedLauncherAbi } as const;
-  const [config, creator, stage, deadline, bidCount, steps, raised, token, pool, cToken, unwrapId] = await Promise.all([
+  const [config, creator, stage, deadline, bidCount, bidderCount, steps, raised, token, pool, cToken, unwrapId] = await Promise.all([
     pub.readContract({ ...c, functionName: "config" }),
     pub.readContract({ ...c, functionName: "creator" }),
     pub.readContract({ ...c, functionName: "stage" }),
     pub.readContract({ ...c, functionName: "deadline" }),
     pub.readContract({ ...c, functionName: "bidCount" }),
+    pub.readContract({ ...c, functionName: "bidderCount" }),
     pub.readContract({ ...c, functionName: "raiseSteps" }),
     pub.readContract({ ...c, functionName: "raised" }),
     pub.readContract({ ...c, functionName: "token" }),
@@ -75,6 +85,9 @@ export async function readSale(pub: Pub, d: Deployment, address: Address): Promi
     meta: config.meta,
     taxBps: config.taxBps,
     creator,
+    quote: d.quotes.find((q) => q.token.toLowerCase() === config.quote.toLowerCase())!,
+    minBidders: config.minBidders,
+    bidderCount: Number(bidderCount),
     stage,
     deadline: Number(deadline),
     bidCount: Number(bidCount),
@@ -103,6 +116,7 @@ export async function readBids(pub: Pub, sale: Sale): Promise<Bid[]> {
 }
 
 async function send(pub: Pub, wallet: Wallet, call: { address: Address; abi: any; functionName: string; args?: unknown[]; value?: bigint }) {
+  if (wallet.guest) throw new Error(GUEST);
   // Simulating first turns a failing call into a readable error before the wallet opens.
   const { request } = await pub.simulateContract({ ...call, account: wallet.client.account! } as any);
   const hash = await wallet.client.writeContract(request as any);
@@ -116,7 +130,43 @@ export function suggestCover(amount: bigint): bigint {
   for (let unit = 1n; ; unit *= 10n) for (const m of [1n, 2n, 5n]) if (unit * m > amount) return unit * m;
 }
 
-export async function placeBid(pub: Pub, wallet: Wallet, sale: Sale, step: number, amount: bigint, cover: bigint) {
+const rate = (q: Quote) => 10n ** BigInt(18 - q.decimals);
+
+/** The wallet's public balance of what the sale raises, in units. */
+export async function publicBalance(pub: Pub, wallet: Wallet, q: Quote): Promise<bigint> {
+  if (q.token === zeroAddress) return (await pub.getBalance({ address: wallet.address })) / rate(q);
+  return (await pub.readContract({ address: q.token, abi: dollarAbi, functionName: "balanceOf", args: [wallet.address] })) / rate(q);
+}
+
+/** The test dollar can be minted by anyone. */
+export const mintDollars = (pub: Pub, wallet: Wallet, q: Quote, units: bigint) =>
+  send(pub, wallet, { address: q.token, abi: dollarAbi, functionName: "mint", args: [wallet.address, units * rate(q)] });
+
+/** With `cover` 0 the bid is paid from the wallet's confidential balance. `say` reports what is going on. */
+export async function placeBid(
+  pub: Pub,
+  wallet: Wallet,
+  sale: Sale,
+  step: number,
+  amount: bigint,
+  cover: bigint,
+  say: (what: string) => void = () => {},
+) {
+  if (wallet.guest) throw new Error(GUEST);
+  const q = sale.quote;
+  const native = q.token === zeroAddress;
+  const args = [wallet.address, sale.address] as const;
+  if (cover === 0n) {
+    const cash = { address: q.cash, abi: confidentialTokenAbi } as const;
+    if (!(await pub.readContract({ ...cash, functionName: "isOperator", args }))) {
+      say("Allow the sale to take the hidden amount, in your wallet…");
+      await send(pub, wallet, { ...cash, functionName: "setOperator", args: [sale.address, sale.deadline] });
+    }
+  } else if (!native && (await pub.readContract({ address: q.token, abi: dollarAbi, functionName: "allowance", args })) < cover * rate(q)) {
+    say("Approve the cover in your wallet…");
+    await send(pub, wallet, { address: q.token, abi: dollarAbi, functionName: "approve", args: [sale.address, cover * rate(q)] });
+  }
+  say("Encrypting on your device. This takes up to half a minute…");
   const { encryptedValues, inputProof } = await wallet.sdk.encrypt({
     values: [
       { type: "euint8", value: BigInt(step) },
@@ -125,12 +175,13 @@ export async function placeBid(pub: Pub, wallet: Wallet, sale: Sale, step: numbe
     contractAddress: sale.address,
     userAddress: wallet.address,
   });
+  say("Sealed. Confirm the bid in your wallet…");
   return send(pub, wallet, {
     address: sale.address,
     abi: sealedLauncherAbi,
     functionName: "bid",
-    args: [encryptedValues[0], encryptedValues[1], inputProof],
-    value: cover * GWEI,
+    args: [encryptedValues[0], encryptedValues[1], inputProof, cover],
+    value: native ? cover * rate(q) : 0n,
   });
 }
 
@@ -149,13 +200,39 @@ export async function claim(pub: Pub, wallet: Wallet, sale: Sale, id: number) {
   return send(pub, wallet, { address: sale.address, abi: sealedLauncherAbi, functionName: "claim", args: [BigInt(id)] });
 }
 
-export async function decryptBid(wallet: Wallet, sale: Sale, bid: Bid, cBNB: Address) {
-  const at = (encryptedValue: Hex, contractAddress: Address) => ({ encryptedValue, contractAddress });
-  const wanted = [at(bid.step, sale.address), at(bid.amount, sale.address)];
-  // Results are readable through the token that paid them.
-  if (bid.claimed && bid.refund !== ZERO) wanted.push(at(bid.refund, cBNB));
-  if (bid.claimed && bid.tokens !== ZERO) wanted.push(at(bid.tokens, sale.cToken));
-  const values = await wallet.sdk.decryption.decryptValues(wanted);
+const mayRead = (pub: Pub, acl: Address, handle: Hex, who: Address) =>
+  pub.readContract({
+    address: acl,
+    abi: parseAbi(["function persistAllowed(bytes32, address) view returns (bool)"]),
+    functionName: "persistAllowed",
+    args: [handle, who],
+  });
+
+/** The bids that `who` may decrypt: their own, and those shared with them. */
+export async function readable(pub: Pub, acl: Address, bids: Bid[], who: Address): Promise<Bid[]> {
+  const ok = await Promise.all(bids.map((b) => mayRead(pub, acl, b.amount, who)));
+  return bids.filter((_, i) => ok[i]);
+}
+
+/** Lets one other address read this bid, and its result once it is claimed. */
+export const shareBid = (pub: Pub, wallet: Wallet, sale: Sale, id: number, viewer: Address) =>
+  send(pub, wallet, { address: sale.address, abi: sealedLauncherAbi, functionName: "shareBid", args: [BigInt(id), viewer] });
+
+/** What the pool holds now: the quote in units, and whole tokens. */
+export async function poolHoldings(pub: Pub, sale: Sale) {
+  const plain = await pub.readContract({ address: sale.quote.cash, abi: confidentialTokenAbi, functionName: "underlying" });
+  const of = (token: Address) => pub.readContract({ address: token, abi: dollarAbi, functionName: "balanceOf", args: [sale.pool] });
+  const [quote, tokens] = await Promise.all([of(plain), of(sale.token)]);
+  return { quote: quote / rate(sale.quote), tokens: Number(tokens / 10n ** 18n) };
+}
+
+export async function decryptBid(pub: Pub, acl: Address, wallet: Wallet, sale: Sale, bid: Bid) {
+  const wanted = [bid.step, bid.amount];
+  // A bid that was shared before the claim is readable, but its result is not until it is shared again.
+  for (const h of [bid.refund, bid.tokens]) if (h !== ZERO && (await mayRead(pub, acl, h, wallet.address))) wanted.push(h);
+  const values = await wallet.sdk.decryption.decryptValues(
+    wanted.map((encryptedValue) => ({ encryptedValue, contractAddress: sale.address })),
+  );
   const read = (h: Hex) => (values[h] === undefined ? undefined : BigInt(values[h] as bigint));
   return { step: Number(read(bid.step)), amount: read(bid.amount)!, refund: read(bid.refund), tokens: read(bid.tokens) };
 }
@@ -210,7 +287,16 @@ export async function mineSalt(d: Deployment): Promise<Hex> {
   }
 }
 
-export type NewSale = { name: string; symbol: string; minRaise: bigint; stepBps: number; duration: number; taxBps: number };
+export type NewSale = {
+  name: string;
+  symbol: string;
+  quote: Address;
+  minRaise: bigint;
+  stepBps: number;
+  duration: number;
+  taxBps: number;
+  minBidders: number;
+};
 
 export async function createSale(pub: Pub, wallet: Wallet, net: Net, s: NewSale): Promise<Address> {
   const d = net.deployment;

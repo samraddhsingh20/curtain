@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Ctx } from "./App";
-import { bnb, duration, explain } from "./format";
+import { money, duration, explain } from "./format";
 import { Stage, listSales, readSale, type Sale } from "./sale";
 
 export function status(s: Sale, now: number): string {
@@ -14,6 +14,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
   const [sales, setSales] = useState<Sale[]>();
   const [error, setError] = useState("");
   const now = Math.floor(Date.now() / 1000);
+  const demo = ctx?.net.deployment.guests?.[0]?.sale;
 
   useEffect(() => {
     if (!ctx) return;
@@ -33,9 +34,17 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
             Buyers seal their price and amount. The contract finds one fair price on encrypted data, then opens the
             trading pool at that price. No cheap opening for bots, and nobody learns what you offered.
           </p>
-          <a className="button" href="#/new">
-            Start a sale
-          </a>
+          <p className="row">
+            {demo ? (
+              <a className="button" href={`#/sale/${demo}`}>
+                See a finished sale as a bidder
+              </a>
+            ) : null}
+            <a className={demo ? "quiet" : "button"} href="#/new">
+              Start a sale
+            </a>
+          </p>
+          {demo && <p className="muted">No wallet or test money needed to look around.</p>}
         </div>
         <Stagecraft />
       </section>
@@ -54,7 +63,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
                 <span className={`chip ${status(s, now).toLowerCase()}`}>{status(s, now)}</span>
                 <span className="fact">
                   {s.stage === Stage.Launched
-                    ? `${bnb(s.raised)} BNB raised`
+                    ? `${money(s.raised, s.quote)} raised`
                     : status(s, now) === "Bidding"
                       ? `${duration(s.deadline - now)} left`
                       : ""}
@@ -85,7 +94,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
             <tr>
               <th>Your bid amount</th>
               <td>Can see</td>
-              <td className="sealed">Never</td>
+              <td className="sealed">Never, unless you share it with them</td>
             </tr>
             <tr>
               <th>Whether you won, and how much</th>
@@ -93,7 +102,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
               <td className="sealed">Never, until you unwrap or trade</td>
             </tr>
             <tr>
-              <th>That you placed a bid, and the BNB you sent as cover</th>
+              <th>That you placed a bid, and the money you sent as cover</th>
               <td>Can see</td>
               <td>Can see</td>
             </tr>

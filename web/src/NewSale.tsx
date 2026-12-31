@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Ctx } from "./App";
-import { bnb, explain, parseBnb } from "./format";
+import { explain, money, parseAmount } from "./format";
 import { STEPS, createSale } from "./sale";
 
 const DURATIONS: [string, number][] = [
@@ -11,37 +11,43 @@ const DURATIONS: [string, number][] = [
   ["7 days", 604_800],
 ];
 
+const START: Record<string, string> = { USD: "2000", BNB: "3" };
+
 export function NewSale({ ctx }: { ctx: Ctx }) {
   const { net, wallet, askWallet, pub } = ctx;
-  // Flap refuses pools worth less than 1,500 USD.
-  const lowest = net.deployment.demoPortal ? 1_000_000n : 2_500_000_000n;
+  const { quotes } = net.deployment;
+  const [quote, setQuote] = useState(quotes[0]);
+  const lowest = BigInt(quote.minRaise);
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
-  const [min, setMin] = useState(net.deployment.demoPortal ? "0.01" : "3");
+  const [min, setMin] = useState(START[quotes[0].symbol]);
   const [step, setStep] = useState("20");
   const [time, setTime] = useState(net.local ? 300 : 86_400);
   const [tax, setTax] = useState("1");
+  const [crowd, setCrowd] = useState("3");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const minRaise = parseBnb(min);
+  const minRaise = parseAmount(min, quote);
   const stepBps = Math.round(Number(step) * 100);
   const highest = minRaise ? BigInt(Math.round(Number(minRaise) * (1 + stepBps / 10_000) ** (STEPS - 1))) : null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!wallet) return askWallet();
-    if (minRaise === null || minRaise < lowest) return setError(`The minimum raise must be at least ${bnb(lowest)} BNB.`);
+    if (minRaise === null || minRaise < lowest) return setError(`The minimum raise must be at least ${money(lowest, quote)}. Flap refuses smaller pools.`);
     setBusy(true);
     setError("");
     try {
       const address = await createSale(pub, wallet, net, {
         name: name.trim(),
         symbol: symbol.trim().toUpperCase(),
+        quote: quote.token,
         minRaise,
         stepBps,
         duration: time,
         taxBps: Math.round(Number(tax) * 100),
+        minBidders: Number(crowd),
       });
       location.hash = `#/sale/${address}`;
     } catch (err) {
@@ -54,7 +60,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
     <form className="narrow" onSubmit={submit}>
       <h1>Start a sale</h1>
       <p>
-        One billion tokens are made. Half are sold, half go into the trading pool together with all the BNB raised. You
+        One billion tokens are made. Half are sold, half go into the trading pool together with everything raised. You
         earn the trading tax, not the raise.
       </p>
       <div className="pair">
@@ -67,10 +73,40 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
           <input required maxLength={10} value={symbol} onChange={(e) => setSymbol(e.target.value)} />
         </label>
       </div>
+      <div className="pair">
+        <label>
+          Raise in
+          <select
+            value={quote.token}
+            onChange={(e) => {
+              const q = quotes.find((x) => x.token === e.target.value)!;
+              setQuote(q);
+              setMin(START[q.symbol]);
+            }}
+          >
+            {quotes.map((q) => (
+              <option key={q.token} value={q.token}>
+                {q.symbol === "USD" ? "Dollars" : q.symbol}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Minimum raise
+          <input required inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
+        </label>
+      </div>
       <label>
-        Minimum raise in BNB
-        <input required inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
-        <small>If the bids don't reach it, everyone gets their BNB back.</small>
+        Fewest bidders
+        <select value={crowd} onChange={(e) => setCrowd(e.target.value)}>
+          {["2", "3", "5", "10", "25"].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <small>
+          If the sale misses either minimum, everyone is refunded. With very few bidders the total raised would say a lot
+          about each bid, so it is not revealed for a smaller crowd.
+        </small>
       </label>
       <label>
         Gap between price steps
@@ -80,7 +116,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
         </span>
         {minRaise !== null && highest !== null && (
           <small>
-            {STEPS} steps, from a {bnb(minRaise, 3)} BNB raise to {bnb(highest, 3)} BNB.
+            {STEPS} steps, from a raise of {money(minRaise, quote, 3)} to {money(highest, quote, 3)}.
           </small>
         )}
       </label>
@@ -106,12 +142,11 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
           </select>
         </label>
       </div>
-      {net.deployment.demoPortal && (
-        <p className="muted">
-          This demo opens a plain PancakeSwap pool through a stand-in for Flap's Portal, so small amounts work. It has no
-          trading tax.
-        </p>
-      )}
+      <p className="muted">
+        {net.deployment.demoPortal
+          ? "This local demo has no real pools or trading tax."
+          : "Flap charges 0.005 BNB to reserve the token's address, which ends in 7777."}
+      </p>
       {error && <p className="error">{error}</p>}
       <button className="button" disabled={busy}>
         {busy ? "Creating the sale…" : wallet ? "Create the sale" : "Connect wallet"}
