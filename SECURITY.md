@@ -51,7 +51,8 @@ Curtain is a hackathon project on BNB testnet. It has not been audited. Do not u
 ## How it could be misused
 
 - **Hiding who holds a token.** Sealed results also hide a creator who buys much of their own sale. Buyers cannot see
-  concentration until tokens are unwrapped. The app should say so before mainnet, and `shareBid` gives a creator a way
+  concentration until tokens are unwrapped. The app says so next to the bid form and marks bids from the creator's own address, though a creator can use
+  another one. `shareBid` gives a creator a way
   to prove a holding to an auditor.
 - **Tokens with misleading names.** Anyone can create a sale with any name, as on every open launchpad.
 - **Private money movement.** Amounts are hidden but addresses are not, so the flow between addresses stays traceable.
@@ -60,6 +61,8 @@ Curtain is a hackathon project on BNB testnet. It has not been audited. Do not u
 
 - Unit tests for each stage, each refund path, access to every encrypted value, and wrong or forged input.
 - A fuzz test that compares random sales with the same auction in plain numbers, and checks that nothing runs short.
+- A fuzz test that ends random sales in refunds at every stage, and checks that every unit comes back.
+- 65 deliberate mistakes in the contracts, one at a time, to see whether the tests notice. The README has the result.
 - Whole sales on a copy of BNB testnet through Flap's deployed Portal, in BNB and in dollars.
 - Whole sales on such a copy through Four.meme's own OpenFour deployment, with attempts to trade early, to take over
   someone's token, to disturb the pool, and to keep part of the raise.
@@ -80,7 +83,7 @@ their supply at 2^52 units: 4.5 million BNB or 4.5 billion dollars. The factory 
 2. Zama's protocol on BNB Chain mainnet. The contracts already read Zama's addresses from its per-chain configuration.
 3. Flap enables the factory, so that sales can also start from Flap's own interface. Four.meme reviews the OpenFour
    preset and registers it on its own deployment.
-4. A small service that settles sales on time. Anyone can already do it, so it needs no special rights.
+4. Someone who runs `tools/keeper.ts` all the time, so that sales settle on time. It needs no special rights.
 5. A cap on the raise during the first weeks.
 
 ## Reporting a problem

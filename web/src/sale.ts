@@ -157,6 +157,17 @@ export async function publicBalance(pub: Pub, wallet: Wallet, q: Quote): Promise
 export const mintDollars = (pub: Pub, wallet: Wallet, q: Quote, units: bigint) =>
   send(pub, wallet, { address: q.token, abi: dollarAbi, functionName: "mint", args: [wallet.address, units * rate(q)] });
 
+/** Encrypts a bid on this device. The result is bound to this wallet and this sale. */
+export const sealBid = (wallet: Wallet, sale: Sale, step: number, amount: bigint) =>
+  wallet.sdk.encrypt({
+    values: [
+      { type: "euint8", value: BigInt(step) },
+      { type: "euint64", value: amount },
+    ],
+    contractAddress: sale.address,
+    userAddress: wallet.address,
+  });
+
 /** With `cover` 0 the bid is paid from the wallet's confidential balance. `say` reports what is going on. */
 export async function placeBid(
   pub: Pub,
@@ -182,14 +193,7 @@ export async function placeBid(
     await send(pub, wallet, { address: q.token, abi: dollarAbi, functionName: "approve", args: [sale.address, cover * rate(q)] });
   }
   say("Encrypting on your device. This takes up to half a minute…");
-  const { encryptedValues, inputProof } = await wallet.sdk.encrypt({
-    values: [
-      { type: "euint8", value: BigInt(step) },
-      { type: "euint64", value: amount },
-    ],
-    contractAddress: sale.address,
-    userAddress: wallet.address,
-  });
+  const { encryptedValues, inputProof } = await sealBid(wallet, sale, step, amount);
   say("Sealed. Confirm the bid in your wallet…");
   return send(pub, wallet, {
     address: sale.address,

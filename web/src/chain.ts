@@ -6,6 +6,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  fallback,
   http,
   type Address,
   type Chain,
@@ -13,7 +14,7 @@ import {
   type Hex,
   type WalletClient,
 } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { anvil, bscTestnet } from "viem/chains";
 import type { Deployment } from "./deployment.ts";
 import deployments from "./deployments.json";
@@ -24,6 +25,8 @@ export type { Deployment, Quote } from "./deployment.ts";
 export type Wallet = { address: Address; client: WalletClient; sdk: ZamaSDK; name: string; guest?: boolean };
 
 const TESTNET_RPC = "https://bsc-testnet-rpc.publicnode.com";
+/** BNB Chain's own public node, for when the first one does not answer. */
+const SPARE_RPC = "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
 const LOCAL_RPC = "http://127.0.0.1:8545";
 
 /** Anvil's public test keys. They exist only on the local demo chain. */
@@ -48,7 +51,8 @@ export async function findNet(): Promise<Net | null> {
 }
 
 export function publicClient(net: Net) {
-  return createPublicClient({ chain: net.chain, transport: http(net.rpc), pollingInterval: net.local ? 500 : 2_000 });
+  const transport = net.local ? http(net.rpc) : fallback([http(net.rpc), http(SPARE_RPC)]);
+  return createPublicClient({ chain: net.chain, transport, pollingInterval: net.local ? 500 : 2_000 });
 }
 export type Pub = ReturnType<typeof publicClient>;
 
@@ -72,6 +76,9 @@ function keyWallet(net: Net, pub: Pub, name: string, key: Hex): Wallet {
   const client = createWalletClient({ account, chain: net.chain, transport: http(net.rpc) });
   return { name, address: account.address, client, sdk: sdkFor(net, pub, client) };
 }
+
+/** A fresh key that never holds anything. It can seal a bid for practice. */
+export const practiceWallet = (net: Net, pub: Pub) => keyWallet(net, pub, "Practice", generatePrivateKey());
 
 export const localWallets = (net: Net, pub: Pub): Wallet[] => LOCAL_KEYS.map(([name, key]) => keyWallet(net, pub, name, key));
 

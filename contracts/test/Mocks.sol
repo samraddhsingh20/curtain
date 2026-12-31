@@ -45,6 +45,13 @@ contract MockPortal {
     uint256 public poolQuote;
     uint256 public poolToken;
     address public feeTo;
+    address public declaredCreator;
+    /// 1: hands over one token too few. 2: hands over twice. 3: names another token in the end.
+    uint8 public trick;
+
+    function setTrick(uint8 t) external {
+        trick = t;
+    }
 
     function setPaused(bool p) external {
         paused = p;
@@ -72,11 +79,15 @@ contract MockPortal {
         MockToken t = new MockToken(p.name, p.symbol, p.totalSupply);
         t.transfer(POOL, p.poolToken);
         t.approve(d.strategy, d.amount);
-        IStrategy(d.strategy).initializeDistribution(address(t), d.amount, d.configData, p.salt);
+        IStrategy(d.strategy)
+            .initializeDistribution(address(t), trick == 1 ? d.amount - 1 : d.amount, d.configData, p.salt);
+        if (trick == 2) IStrategy(d.strategy).initializeDistribution(address(t), d.amount, d.configData, p.salt);
+        if (trick == 3) return (address(this), POOL);
         require(t.allowance(address(this), d.strategy) == 0, "allowance");
         poolQuote = p.poolQuote;
         poolToken = p.poolToken;
         feeTo = abi.decode(p.feeConfigs[0].configData, (IPortalTypes.FeeConfigMarket)).marketingAddress;
+        if (p.extensionID != bytes32(0)) declaredCreator = abi.decode(p.extensionData, (address));
         return (address(t), POOL);
     }
 }

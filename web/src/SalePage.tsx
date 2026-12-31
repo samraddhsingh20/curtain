@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAddress, isAddress, type Address } from "viem";
-import { guestWallets, permissions } from "./chain";
+import { guestWallets, permissions, practiceWallet } from "./chain";
 import type { Ctx } from "./App";
 import { duration, explain, money, parseAmount, plain, short, tokens } from "./format";
 import { status } from "./Home";
@@ -17,6 +17,7 @@ import {
   readBids,
   readSale,
   readable,
+  sealBid,
   shareBid,
   suggestCover,
   unwrapAll,
@@ -191,6 +192,7 @@ function Audience({ ctx, sale, bids, mine }: { ctx: Ctx; sale: Sale; bids: Bid[]
                 <td>
                   {name(b.bidder) ? `${name(b.bidder)}, ` : ""}
                   {short(b.bidder)}
+                  {b.bidder.toLowerCase() === sale.creator.toLowerCase() && <small> (the sale's creator)</small>}
                   {mine.some((m) => m.id === b.id) && <small> (you can open this one)</small>}
                 </td>
                 <td>{sealed("Highest price", b.step)}</td>
@@ -252,6 +254,7 @@ function BidForm({ ctx, sale, step, setStep, reload }: { ctx: Ctx; sale: Sale; s
   const [coverText, setCoverText] = useState("");
   const [hidden, setHidden] = useState(false);
   const [placed, setPlaced] = useState(false);
+  const [practice, setPractice] = useState<{ step: string; amount: string } | null>(null);
   const [owned, setOwned] = useState<bigint | null>(null);
   const refresh = useCallback(async () => {
     setOwned(wallet ? await publicBalance(pub, wallet, q) : null);
@@ -339,13 +342,55 @@ function BidForm({ ctx, sale, step, setStep, reload }: { ctx: Ctx; sale: Sale; s
             </button>
           </>
         ) : (
-          <button className="button" disabled={Boolean(busy) || (Boolean(wallet) && (!amount || Boolean(problem)))}>
-            {busy || (wallet ? "Seal the bid" : "Connect wallet")}
-          </button>
+          <span className="row">
+            <button className="button" disabled={Boolean(busy) || (Boolean(wallet) && (!amount || Boolean(problem)))}>
+              {busy || (wallet ? "Seal the bid" : "Connect wallet")}
+            </button>
+            {!wallet && !busy && (
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => {
+                  // Without an amount, the example in the field is used.
+                  const units = amount ?? parseAmount(dollars ? "500" : "0.05", q)!;
+                  void run("Encrypting on your device. This takes up to half a minute…", async () => {
+                    setPractice(null);
+                    const { encryptedValues } = await sealBid(practiceWallet(ctx.net, pub), sale, step, units);
+                    setPractice({ step: encryptedValues[0], amount: encryptedValues[1] });
+                  });
+                }}
+              >
+                Practice without a wallet
+              </button>
+            )}
+          </span>
+        )}
+        {practice && !wallet && (
+          <div className="practice" role="status">
+            <p>
+              <strong>This is how your price and amount would look on the chain.</strong>{" "}
+              {ctx.net.local ? "Nothing was sent." : "They are really encrypted. Nothing was sent."}
+            </p>
+            <dl>
+              <dt>Highest price</dt>
+              <dd><code>{practice.step}</code></dd>
+              <dt>Amount</dt>
+              <dd><code>{practice.amount}</code></dd>
+            </dl>
+          </div>
         )}
         <p className="muted">
           Everyone who wins pays the same price, never more than their own limit. A sealed bid cannot be taken back.
+          Results are sealed too, so nobody can see if one person, even the creator, wins most of the tokens.
         </p>
+        {!ctx.net.local && (
+          <p className="muted">
+            Gas costs a little test BNB.{" "}
+            <a href="https://www.bnbchain.org/en/testnet-faucet" target="_blank" rel="noreferrer">
+              Get some from BNB Chain
+            </a>
+          </p>
+        )}
       </form>
     </section>
   );

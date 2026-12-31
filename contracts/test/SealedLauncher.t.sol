@@ -63,7 +63,9 @@ contract SealedLauncherTest is Base {
         assertEq(portal.poolToken(), sale.SALE_TOKENS(), "against as many tokens as were sold");
         assertEq(portal.feeTo(), creator);
 
-        for (uint256 i; i < 3; ++i) sale.claim(i);
+        for (uint256 i; i < 3; ++i) {
+            sale.claim(i);
+        }
         assertEq(_tokens(a), uint256(BNB) * SALE / total, "winner is filled in full");
         assertApproxEqRel(_tokens(b), uint256(0.2e9) * SALE / total, 0.01e18, "marginal bid is filled in part");
         assertEq(_tokens(c), 0, "loser gets no tokens");
@@ -236,7 +238,9 @@ contract SealedLauncherTest is Base {
 
         uint256[25] memory demand;
         for (uint256 i; i < n; ++i) {
-            for (uint256 s; s <= step[i]; ++s) demand[s] += amount[i];
+            for (uint256 s; s <= step[i]; ++s) {
+                demand[s] += amount[i];
+            }
         }
         uint256 clearing = 255;
         for (uint256 s; s < 24; ++s) {
@@ -278,6 +282,58 @@ contract SealedLauncherTest is Base {
         }
         if (total != 0) assertLe(sold, SALE, "never sells more than it has");
         assertLe(_cBNB(address(sale)), 2 * n, "only rounding dust stays");
+    }
+
+    /// Half of the last bid is needed, which the encrypted division can express exactly.
+    function test_exactHalfIsFilledExactly() public {
+        (address a,) = _bidder(1);
+        _bid(sale, a, 0, 2 * BNB, 2 * BNB);
+        assertEq(_launch(sale), BNB);
+        sale.claim(0);
+        assertEq(_cBNB(a), BNB);
+    }
+
+    /// The smallest part the division can express: 1/4096 of the last bid.
+    function test_smallestFillIsCounted() public {
+        (address a,) = _bidder(1);
+        (address b,) = _bidder(2);
+        _bid(sale, a, 1, BNB - 1e5, BNB);
+        _bid(sale, b, 0, 4096 * 1e5, BNB);
+        assertEq(_launch(sale), BNB);
+        sale.claim(1);
+        assertEq(_cBNB(b), BNB - 1e5);
+    }
+
+    /// Sales that end in refunds, from every stage, with several bids per address and claims in any order.
+    /// forge-config: default.fuzz.runs = 40
+    function testFuzz_refundsReturnEverything(uint256 seed) public {
+        uint256 n = 1 + seed % 8;
+        uint256[3] memory sent;
+        for (uint256 i; i < n; ++i) {
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            (address who,) = _bidder(r % 3);
+            uint64 cover = uint64(1 + (r >> 8) % (3 * BNB));
+            sent[r % 3] += cover;
+            _bid(sale, who, uint8(r >> 72), uint64((r >> 80) % (4 * BNB)), cover);
+        }
+        uint256 path = (seed >> 128) % 3;
+        uint64 total;
+        bytes memory proof;
+        if (path == 2) (total, proof) = _reveal(sale);
+        vm.warp(sale.deadline() + 3 days);
+        if (path == 1) sale.resolve();
+        if (path == 2 && seed >> 255 == 1) cBNB.finalizeUnwrap(sale.unwrapId(), total, proof);
+        sale.cancel(total, proof);
+
+        uint256 first = (seed >> 64) % n;
+        for (uint256 i; i < n; ++i) {
+            sale.claim((first + i) % n);
+        }
+        for (uint256 i; i < 3; ++i) {
+            (address who,) = _bidder(i);
+            assertEq(_cBNB(who), sent[i], "all of it comes back");
+        }
+        assertEq(_cBNB(address(sale)), 0, "nothing is left over");
     }
 
     // ───────────── Privacy ─────────────
@@ -389,6 +445,47 @@ contract SealedLauncherTest is Base {
         assertEq(uint8(sale.stage()), uint8(SealedLauncher.Stage.Launched));
     }
 
+    /// After that, the token no longer checks the total. The sale must do it.
+    function test_forgedTotalAfterStrangerFinalized() public {
+        (address a,) = _bidder(1);
+        _bid(sale, a, 3, BNB, BNB);
+        (uint64 total, bytes memory proof) = _reveal(sale);
+        cBNB.finalizeUnwrap(sale.unwrapId(), total, proof);
+        vm.expectRevert();
+        sale.launch(total - 1, proof);
+        vm.expectRevert();
+        sale.launch(0, proof);
+        vm.warp(sale.deadline() + 3 days);
+        vm.expectRevert();
+        sale.cancel(0, proof);
+    }
+
+    /// If the Portal does not deliver what was agreed, the launch reverts and the refund stays open.
+    function test_portalCannotShortchange() public {
+        (address a,) = _bidder(1);
+        _bid(sale, a, 3, BNB, BNB);
+        vm.prank(address(portal));
+        vm.expectRevert(SealedLauncher.UnexpectedDistribution.selector);
+        sale.initializeDistribution(address(usd), SALE * 1e12, "", 0);
+
+        (uint64 total, bytes memory proof) = _reveal(sale);
+        for (uint8 trick = 1; trick <= 3; ++trick) {
+            portal.setTrick(trick);
+            vm.expectRevert(SealedLauncher.UnexpectedDistribution.selector);
+            sale.launch(total, proof);
+        }
+        vm.warp(sale.deadline() + 3 days);
+        sale.cancel(total, proof);
+        sale.claim(0);
+        assertEq(_cBNB(a), BNB);
+    }
+
+    function test_acceptsBNBOnlyFromWBNB() public {
+        vm.deal(address(this), 1 ether);
+        (bool ok,) = address(sale).call{value: 1}("");
+        assertFalse(ok);
+    }
+
     function test_cancelWhenLaunchIsStuck() public {
         (address a,) = _bidder(1);
         _bid(sale, a, 3, BNB, 2 * BNB);
@@ -433,6 +530,9 @@ contract SealedLauncherTest is Base {
         address l = portal.newLauncher{value: 0.001 ether}(address(factory), abi.encode(c));
         assertTrue(SealedLauncher(payable(l)).viaPortal());
         assertEq(SealedLauncher(payable(l)).creator(), creator);
+        sale = SealedLauncher(payable(l));
+        (address a,) = _bidder(1);
+        _bid(sale, a, 3, BNB, BNB);
         assertLt(bytes(SealedLauncher(payable(l)).description()).length, 4096, "Portal reads at most 4 KB");
 
         vm.expectRevert(SealedLauncherFactory.InvalidData.selector);
@@ -443,6 +543,31 @@ contract SealedLauncherTest is Base {
         factory.upgradeVaultImplementation(address(1));
         vm.expectRevert(SealedLauncherFactory.NotLauncher.selector);
         factory.deployConfidentialToken(address(1));
+        _launch(sale);
+        assertEq(portal.declaredCreator(), creator, "the Portal learns who made it");
+    }
+
+    function test_directSaleDeclaresNoCreator() public {
+        (address a,) = _bidder(1);
+        _bid(sale, a, 3, BNB, BNB);
+        _launch(sale);
+        assertEq(portal.declaredCreator(), address(0), "the Portal would refuse it");
+    }
+
+    function test_createNeedsTheExactFee() public {
+        SaleConfig memory c = _config();
+        c.salt = bytes32(uint256(4));
+        vm.expectRevert(SealedLauncher.WrongFee.selector);
+        factory.create{value: 0.002 ether}(c);
+        vm.expectRevert(SealedLauncher.WrongFee.selector);
+        factory.create(c);
+    }
+
+    /// Money with a higher supply could overflow the encrypted arithmetic without a sign.
+    function test_factoryRefusesMoneyThatCouldOverflow() public {
+        vm.mockCall(address(cBNB), abi.encodeCall(cBNB.maxTotalSupply, ()), abi.encode((1 << 52) + 1));
+        vm.expectRevert(abi.encodeWithSelector(SealedLauncherFactory.InvalidConfig.selector, "quote"));
+        _factory(address(portal), address(0));
     }
 
     function test_createChecksConfig() public {

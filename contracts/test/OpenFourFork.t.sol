@@ -6,6 +6,8 @@ import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {ConfidentialBNB} from "src/ConfidentialBNB.sol";
 import {SaleConfig, SealedLauncher} from "src/SealedLauncher.sol";
 import {SealedLauncherFactory} from "src/SealedLauncherFactory.sol";
+import {Distribution, DistributionTarget} from "src/flap/Distribution.sol";
+import {IPortalTypes} from "src/flap/IPortal.sol";
 import {IOpenFourCoreLaunch} from "src/openfour/IOpenFour.sol";
 import {OpenFourPortal} from "src/openfour/OpenFourPortal.sol";
 import {SealedCurveModule} from "src/openfour/SealedCurveModule.sol";
@@ -47,8 +49,15 @@ interface IVault {
     function totalRaised() external view returns (uint256);
 }
 
-/// @dev Puts 98% of the raise in the pool and keeps the rest, against the full half of the supply.
-contract KeepsSome {
+/// @dev Puts only a part of the raise, in percent, and any number of tokens in the pool.
+contract OtherMigration {
+    uint256 internal immutable part;
+    uint256 internal immutable tokens;
+
+    constructor(uint256 part_, uint256 tokens_) {
+        (part, tokens) = (part_, tokens_);
+    }
+
     function descriptor() external pure returns (bytes8, string memory, string memory) {
         return (bytes8(0), "module.migrate.other", "2");
     }
@@ -66,9 +75,9 @@ contract KeepsSome {
         returns (uint8, bytes memory)
     {
         address pool = IV2Pairs(0x6725F303b657a9451d8BA641348b6761A6CC7a17).createPair(ctx.token, ctx.quoteAsset);
-        IMigrationVault(ctx.vault).transferTokenForMigration(pool, 500_000_000 ether);
-        IMigrationVault(ctx.vault).transferQuoteForMigration(pool, ctx.totalRaised * 98 / 100);
-        IMigrationVault(ctx.vault).transferQuoteForMigration(address(0xBAD), ctx.totalRaised * 2 / 100);
+        IMigrationVault(ctx.vault).transferTokenForMigration(pool, tokens);
+        IMigrationVault(ctx.vault).transferQuoteForMigration(pool, ctx.totalRaised * part / 100);
+        IMigrationVault(ctx.vault).transferQuoteForMigration(address(0xBAD), ctx.totalRaised * (100 - part) / 100);
         return (1, abi.encode(pool));
     }
 }
@@ -270,16 +279,20 @@ contract OpenFourForkTest is Base {
         assertEq(sale.pool(), pair);
     }
 
-    /// OpenFour's owner swaps the module that opens pools for one that keeps 2%. The launch is refused, not underpriced.
+    /// OpenFour's owner swaps the module that opens pools. The launch is refused when money is missing, even at a
+    /// good price, and when the pool is cheaper than the auction, even with all of the money.
     function test_openfour_changedEngine() public {
         vm.skip(!forked);
         SealedLauncher sale = _sale(_createToken(creator, PRESET, _initParams(WBNB), false), WBNB);
         (address a,) = _bidder(1);
         _bid(sale, a, 5, 0.02e9, 0.02e9);
 
-        vm.etch(REGISTRY.getModuleImplementation(keccak256("module.migrate.sealed")), address(new KeepsSome()).code);
-
         (uint64 total, bytes memory proof) = _reveal(sale);
+        address module = REGISTRY.getModuleImplementation(keccak256("module.migrate.sealed"));
+        vm.etch(module, address(new OtherMigration(98, 400_000_000 ether)).code);
+        vm.expectRevert(OpenFourPortal.BadPool.selector);
+        sale.launch(total, proof);
+        vm.etch(module, address(new OtherMigration(100, 500_000_000 ether)).code);
         vm.expectRevert(OpenFourPortal.BadPool.selector);
         sale.launch(total, proof);
 
@@ -331,6 +344,25 @@ contract OpenFourForkTest is Base {
 
         vm.expectRevert(OpenFourPortal.NotASale.selector);
         portal.lockSalt(c.salt, 0);
+
+        // The same modules under a preset that nobody checked.
+        OpenFourTypes.Preset memory p = REGISTRY.getPreset(PRESET);
+        p.id = PRESET + 1;
+        vm.prank(REGISTRY.owner());
+        REGISTRY.upsertPreset(p);
+        address other = _createToken(creator, PRESET + 1, _initParams(WBNB), false);
+        vm.prank(creator);
+        _expectMismatch("preset");
+        factory.create(_saleConfig(other));
+
+        // Only the token's own sale can settle it.
+        IPortalTypes.CreateTaxTokenParams memory l;
+        l.salt = bytes32(uint256(uint160(token)));
+        IPortalTypes.CreatorBuyParams memory noBuy;
+        vm.expectRevert(OpenFourPortal.NotASale.selector);
+        portal.launchTaxTokenV2(
+            l, Distribution(DistributionTarget.EXPLICIT, address(this), 500_000_000 ether, ""), noBuy
+        );
 
         address sniped = _createToken(creator, PRESET, _initParams(WBNB), true);
         vm.prank(creator);
@@ -392,6 +424,7 @@ contract OpenFourForkTest is Base {
         assertApproxEqRel(
             rQuote * 1e27 / rToken, raise * 1e27 / sale.SALE_TOKENS(), 1e9, "it opens at the price the winners paid"
         );
+        assertGt(IERC20(address(pair)).balanceOf(0x000000000000000000000000000000000000dEaD), 0, "liquidity is locked");
         assertEq(IERC20(token).balanceOf(t.vault), 0, "nothing is left to sell");
         assertEq(IERC20(token).balanceOf(address(portal)), 0);
         assertLe(IERC20(t.quoteAsset).balanceOf(address(portal)) + address(portal).balance, 3, "only rounding is left");

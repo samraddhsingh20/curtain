@@ -1,12 +1,15 @@
 # Curtain
 
 [![Tests](https://github.com/samraddhsingh20/curtain/actions/workflows/tests.yml/badge.svg)](https://github.com/samraddhsingh20/curtain/actions/workflows/tests.yml)
+[![Fork tests](https://github.com/samraddhsingh20/curtain/actions/workflows/fork.yml/badge.svg)](https://github.com/samraddhsingh20/curtain/actions/workflows/fork.yml)
 
 Sealed-bid token launches on BNB Chain. Bids stay encrypted, everyone who wins pays the same price, and the trading
 pool opens at exactly that price.
 
 **[Open the app](https://samraddhsingh20.github.io/curtain/)** on BNB testnet. You can look at a finished sale through the
-eyes of its bidders without a wallet. [Watch the demo](https://x.com/samraddh20/status/2138603813212918132).
+eyes of its bidders, and seal a really encrypted practice bid, without a wallet. [Watch the demo](https://x.com/samraddh20/status/2138603813212918132).
+
+![A running sale: price steps with hidden demand, and the form for a sealed bid](docs/sale.png)
 
 Built with [Zama's FHEVM](https://docs.zama.org/protocol). Sales launch through
 [Flap Pool Launch](https://github.com/flap-sh/FlapPoolLaunchVaultExample) or through
@@ -54,6 +57,25 @@ If the sale misses its minimum raise or its minimum number of bidders, or has no
 
 Curtain's own contracts have no owner, no operator and no upgrade. [SECURITY.md](SECURITY.md) has the threat model, what
 still leaks, whom you trust, and what is missing for mainnet.
+
+## How the parts fit
+
+```
+bidder's browser ──encrypts price and amount──▶ SealedLauncher ◀──creates── SealedLauncherFactory
+                                                    │   demand per step, price and fill: encrypted
+                                                    ▼
+                          Zama's key holders decrypt and sign one number, the total raised
+                                                    │
+                        launch: token + pool ───────┴──▶ Flap Portal, or OpenFourPortal ──▶ OpenFour
+                                                    │
+bidder ◀──encrypted tokens and refund (ERC-7984)────┘
+```
+
+| Sponsor | What Curtain uses |
+| --- | --- |
+| Zama | FHEVM for the auction, the public decryption with proof for the total, ERC-7984 for tokens and money, and the SDK for encryption and decryption in the browser |
+| Flap | A Pool Launch launcher and factory built on its `LauncherBase` and `IStrategy` contracts, launching through its deployed Portal |
+| Four.meme | An OpenFour preset with its own curve, trade and migration modules and validator |
 
 ## A real sale on BNB testnet, through Flap's Portal
 
@@ -163,7 +185,7 @@ and only there. Three test accounts are built in, so you need no wallet.
 ## Tests
 
 ```sh
-npm test             # auction, refunds, privacy and access, with a fuzz test against a plain-number auction
+npm test             # auction, refunds, privacy and access, with fuzz tests; also each rule of the OpenFour modules
 npm run test:fork    # whole sales on a copy of BNB testnet, through Flap's Portal and Four.meme's OpenFour
 ```
 
@@ -180,6 +202,20 @@ pair that someone opened first, a failed sale, and an engine that was changed to
 values are simulated in these tests.
 
 All of them except the real-encryption checks run on GitHub.
+
+**Do the tests notice mistakes?** We broke the contracts on purpose in 65 small ways, one at a time: a check removed, a
+comparison turned, a rounding changed. The tests fail for 63 of them. The other two change nothing that a caller could
+notice: one is a shortcut that saves gas, and one is a guard for fee rates that OpenFour does not use today.
+
+## Settling sales on time
+
+Anyone can settle a sale, in the app or with a small script that does it for all sales that are due. It needs no
+special rights, only gas.
+
+```sh
+node tools/keeper.ts                       # lists what is due
+KEEPER_KEY=0x... node tools/keeper.ts      # finds the price, opens the pool or the refunds, and pays everyone out
+```
 
 ## Deploy to BNB testnet
 
@@ -243,6 +279,6 @@ The cost of finding the price does not grow with the number of bids: each bid ad
 - `contracts/src/openfour/`: the portal, three modules and validator for OpenFour. `vendor/` holds OpenFour's interfaces (MIT)
 - `contracts/src/flap/`: interfaces and base contracts from Flap's example (MIT)
 - `web/`: the app
-- `tools/`: local chain and deployment
+- `tools/`: local chain, deployment and the script that settles sales
 
 MIT licensed. Uses Zama's FHEVM and SDK, OpenZeppelin's confidential contracts, Solady and viem.

@@ -39,8 +39,13 @@ try {
   await page.locator(".mybids").getByRole("button", { name: "Show to me" }).click();
   await page.getByText("187,490,463").waitFor();
   if (shots) await page.screenshot({ path: `${shots}/live-ben.png`, fullPage: true });
+  await page.goto("http://localhost:4197/#/sale/0xFA9e255378Fbe9499B57521A9D54c32982586003");
+  await page.reload(); // leaves the demo bidder
+  await page.getByRole("button", { name: "Practice without a wallet" }).click();
+  await page.getByText("Nothing was sent.").waitFor({ timeout: 120_000 });
+  if (shots) await page.screenshot({ path: `${shots}/live-practice.png`, fullPage: true });
   if (problems.length) throw new Error(`The page logged errors:\n${problems.join("\n")}`);
-  console.log("PASS: Ben's bid was decrypted in the browser, without a wallet");
+  console.log("PASS: Ben's bid was decrypted in the browser, without a wallet, and a practice bid was sealed");
 } catch (e) {
   if (shots) await page.screenshot({ path: `${shots}/live-failure.png`, fullPage: true });
   console.error(problems.join("\n"), e.message);
