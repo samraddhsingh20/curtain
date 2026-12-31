@@ -7,7 +7,7 @@ import { parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 import { build, preview } from "vite";
-import { clients, deploy } from "../tools/deploy.ts";
+import { TESTNET as MONEY, clients, deploy } from "../tools/deploy.ts";
 import { createSale } from "./src/sale.ts";
 
 const TESTNET = "https://bsc-testnet-rpc.publicnode.com";
@@ -28,12 +28,12 @@ for (let i = 0; !(await c.pub.getChainId().catch(() => 0)); i++) {
   await new Promise((r) => setTimeout(r, 200));
 }
 await c.pub.request({ method: "anvil_setBalance", params: [account.address, `0x${parseEther("100").toString(16)}`] });
-const deployment = await deploy(c, "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd", "0xc9D63ddCB9549578057EAB6A83a543DdFEE2b8c3");
+const deployment = await deploy(c, MONEY, null);
 const sale = await createSale(
   c.pub,
   { address: account.address, client: c.wallet },
   { deployment, chain: bscTestnet, local: false, rpc: FORK },
-  { name: "Velvet", symbol: "VELVET", minRaise: 1_000_000_000n, stepBps: 2_000, duration: 3_600, taxBps: 100 },
+  { name: "Velvet", symbol: "VELVET", quote: MONEY.usd, minRaise: 2_000_000_000n, stepBps: 2_000, duration: 3_600, taxBps: 100, minBidders: 3 },
 );
 
 const outDir = "node_modules/.cache/e2e-real";
@@ -97,7 +97,9 @@ try {
   await page.locator("header nav button").click();
   await page.getByRole("button", { name: "Test wallet" }).click();
   await page.locator(".card input[type=range]").fill("3");
-  await page.getByPlaceholder("0.05").fill("1");
+  await page.getByPlaceholder("500").fill("2000");
+  await page.getByRole("button", { name: "Get test dollars" }).click();
+  await page.getByRole("button", { name: "Seal the bid", exact: true }).waitFor();
   const start = Date.now();
   await page.getByRole("button", { name: "Seal the bid", exact: true }).click();
   await page.waitForTimeout(1_500);

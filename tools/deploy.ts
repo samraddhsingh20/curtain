@@ -9,7 +9,7 @@ const root = new URL("..", import.meta.url);
 
 const FLAP_PORTAL: Address = "0x000042108465206185A077Edc3F3fd2b49060000";
 const FLAP_TOKEN: Address = "0x7777c57ff7dc441c1715b2e36fa581c48B782222";
-const TESTNET = {
+export const TESTNET = {
   wbnb: "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd" as Address,
   // The test dollar that Flap's Portal accepts. Anyone can mint it.
   usd: "0x190C989D5665a0e404B444b53CAE9AbCfb600157" as Address,

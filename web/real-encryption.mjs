@@ -8,16 +8,14 @@ import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as fheBscTestnet } from "@zama-fhe/sdk/chains";
 import { node as nodeRelayer } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
-import { parseEther } from "viem";
+import { parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
-import { clients, deploy } from "../tools/deploy.ts";
-import { createSale, placeBid, readSale } from "./src/sale.ts";
+import { TESTNET as MONEY, clients, deploy } from "../tools/deploy.ts";
+import { createSale, mintDollars, placeBid, readSale } from "./src/sale.ts";
 
 const TESTNET = "https://bsc-testnet-rpc.publicnode.com";
 const FORK = "http://127.0.0.1:8546";
-const WBNB = "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd";
-const ROUTER = "0xc9D63ddCB9549578057EAB6A83a543DdFEE2b8c3";
 
 const anvil = spawn(
   process.execPath,
@@ -36,7 +34,7 @@ for (let i = 0; !(await c.pub.getChainId().catch(() => 0)); i++) {
 const rpc = (method, params) => c.pub.request({ method, params });
 await rpc("anvil_setBalance", [user, `0x${parseEther("100").toString(16)}`]);
 
-const deployment = await deploy(c, WBNB, ROUTER);
+const deployment = await deploy(c, MONEY, null);
 const net = { deployment, chain: bscTestnet, local: false, rpc: FORK };
 const sdk = new ZamaSDK(
   createConfig({
@@ -51,15 +49,19 @@ const wallet = { address: user, client: c.wallet, sdk, name: "test" };
 const address = await createSale(c.pub, wallet, net, {
   name: "Velvet Test",
   symbol: "VELVET",
-  minRaise: 1_000_000_000n,
+  quote: MONEY.usd,
+  minRaise: 2_000_000_000n,
   stepBps: 2_000,
   duration: 3_600,
   taxBps: 100,
+  minBidders: 1,
 });
 const sale = await readSale(c.pub, deployment, address);
 console.log(`sale: ${address}`);
 
-for (const [step, amount, cover] of [[3, 1_000_000_000n, 2_000_000_000n], [1, 500_000_000n, 1_000_000_000n]]) {
+await mintDollars(c.pub, wallet, sale.quote, 10_000_000_000n);
+// The last bid is paid from the confidential balance that the first two left.
+for (const [step, amount, cover] of [[3, 2_000_000_000n, 5_000_000_000n], [1, 1_500_000_000n, 2_000_000_000n], [0, 700_000_000n, 0n]]) {
   const start = Date.now();
   const receipt = await placeBid(c.pub, wallet, sale, step, amount, cover);
   console.log(`bid: accepted in ${((Date.now() - start) / 1000).toFixed(1)} s, ${receipt.gasUsed} gas`);
@@ -72,10 +74,17 @@ const { encryptedValues, inputProof } = await sdk.encrypt({
   contractAddress: address,
   userAddress: user,
 });
-const bid = { address, abi, functionName: "bid", args: [...encryptedValues, inputProof], value: 1_000_000_000n };
+const bid = { address, abi, functionName: "bid", args: [...encryptedValues, inputProof, 1_000_000n] };
+const dollars = parseAbi(["function approve(address, uint256) returns (bool)"]);
+const approve = (w) => w.writeContract({ address: MONEY.usd, abi: dollars, functionName: "approve", args: [address, parseEther("1")] });
+await c.pub.waitForTransactionReceipt({ hash: await approve(c.wallet) });
 await c.pub.simulateContract({ ...bid, account: user });
-const thief = privateKeyToAccount(generatePrivateKey()).address;
+const thiefKey = generatePrivateKey();
+const thief = privateKeyToAccount(thiefKey).address;
 await rpc("anvil_setBalance", [thief, `0x${parseEther("5").toString(16)}`]);
+const t = clients(bscTestnet, thiefKey, FORK);
+await mintDollars(c.pub, { address: thief, client: t.wallet }, sale.quote, 1_000_000n);
+await c.pub.waitForTransactionReceipt({ hash: await approve(t.wallet) });
 const stolen = await c.pub.simulateContract({ ...bid, account: thief }).then(() => true, () => false);
 if (stolen) throw new Error("A copied bid was accepted.");
 console.log("copied bid: rejected");

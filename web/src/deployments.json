@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "chainId": 97,
+    "factory": "0x9f070e930f84ede95acd4afc526b558fc7061a01",
+    "quotes": [
+      {
+        "token": "0x190C989D5665a0e404B444b53CAE9AbCfb600157",
+        "cash": "0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390",
+        "symbol": "USD",
+        "decimals": 6,
+        "minRaise": "1600000000"
+      },
+      {
+        "token": "0x0000000000000000000000000000000000000000",
+        "cash": "0x7e4b34c004489798c64eb5d1930e3135583491c7",
+        "symbol": "BNB",
+        "decimals": 9,
+        "minRaise": "2700000000"
+      }
+    ],
+    "portal": "0x000042108465206185A077Edc3F3fd2b49060000",
+    "tokenImplementation": "0x7777c57ff7dc441c1715b2e36fa581c48B782222",
+    "demoPortal": false,
+    "fromBlock": 151666960
+  }
+]
