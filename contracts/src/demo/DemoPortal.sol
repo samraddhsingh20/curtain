@@ -15,6 +15,16 @@ interface IV2Router {
         external
         payable
         returns (uint256, uint256, uint256);
+    function addLiquidity(
+        address a,
+        address b,
+        uint256 amountA,
+        uint256 amountB,
+        uint256 minA,
+        uint256 minB,
+        address to,
+        uint256 end
+    ) external returns (uint256, uint256, uint256);
     function factory() external view returns (address);
     function WETH() external view returns (address);
 }
@@ -31,9 +41,8 @@ contract DemoToken is ERC20Upgradeable {
 }
 
 /// @title DemoPortal
-/// @notice NOT Flap's Portal. A stand-in with the same launch interface and no minimum pool size, for demos.
-///         Flap's Portal refuses pools below 1,500 USD, which on a testnet means locking about 2.5 test BNB per
-///         launch. This one opens a PancakeSwap V2 pool of any size. It has no trading tax and no creation gate.
+/// @notice NOT Flap's Portal. A stand-in with the same launch interface and no minimum pool size, for the
+///         local demo chain, where Flap's does not exist. This one opens a PancakeSwap V2 pool of any size. It has no trading tax and no creation gate.
 contract DemoPortal {
     using SafeERC20 for IERC20;
 
@@ -66,14 +75,23 @@ contract DemoPortal {
         IPortalTypes.CreatorBuyParams calldata
     ) external payable returns (address token, address pool) {
         if (locker[p.salt] != msg.sender) revert BadSalt();
-        if (msg.value != p.poolQuote || p.poolToken + d.amount != p.totalSupply) revert BadLaunch();
+        bool native = p.quoteToken == address(0);
+        if (msg.value != (native ? p.poolQuote : 0) || p.poolToken + d.amount != p.totalSupply) revert BadLaunch();
         token = Clones.cloneDeterministic(tokenImplementation, p.salt);
         DemoToken(token).initialize(p.name, p.symbol, p.totalSupply);
 
         IERC20(token).forceApprove(address(router), p.poolToken);
         // Full amounts are required, so a pool that someone opened early at another price cannot be used.
-        router.addLiquidityETH{value: msg.value}(token, p.poolToken, p.poolToken, msg.value, DEAD, block.timestamp);
-        pool = IV2Factory(router.factory()).getPair(token, router.WETH());
+        if (native) {
+            router.addLiquidityETH{value: msg.value}(token, p.poolToken, p.poolToken, msg.value, DEAD, block.timestamp);
+        } else {
+            IERC20(p.quoteToken).safeTransferFrom(msg.sender, address(this), p.poolQuote);
+            IERC20(p.quoteToken).forceApprove(address(router), p.poolQuote);
+            router.addLiquidity(
+                token, p.quoteToken, p.poolToken, p.poolQuote, p.poolToken, p.poolQuote, DEAD, block.timestamp
+            );
+        }
+        pool = IV2Factory(router.factory()).getPair(token, native ? router.WETH() : p.quoteToken);
 
         IERC20(token).forceApprove(d.strategy, d.amount);
         IStrategy(d.strategy).initializeDistribution(token, d.amount, d.configData, p.salt);

@@ -25,4 +25,14 @@ contract LocalRouter {
         getPair[token][WETH] = address(this);
         return (amount, msg.value, 0);
     }
+
+    function addLiquidity(address token, address quote, uint256 amount, uint256 paid, uint256, uint256, address, uint256)
+        external
+        returns (uint256, uint256, uint256)
+    {
+        IERC20(token).transferFrom(msg.sender, address(this), amount);
+        IERC20(quote).transferFrom(msg.sender, address(this), paid);
+        getPair[token][quote] = address(this);
+        return (amount, paid, 0);
+    }
 }

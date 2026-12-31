@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {euint64} from "encrypted-types/EncryptedTypes.sol";
+import {euint64, externalEuint8, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ConfidentialBNB} from "src/ConfidentialBNB.sol";
 import {ConfidentialToken} from "src/ConfidentialToken.sol";
 import {SealedLauncher, SaleConfig} from "src/SealedLauncher.sol";
-import {SealedLauncherFactory} from "src/SealedLauncherFactory.sol";
 import {IPortal} from "src/flap/IPortal.sol";
 import {LaunchVaultAddresses} from "src/flap/LaunchVaultAddresses.sol";
-import {DemoPortal, IV2Router} from "src/demo/DemoPortal.sol";
 import {Base} from "./Base.sol";
+import {MockDollar} from "./Mocks.sol";
 
 interface IPair {
     function token0() external view returns (address);
@@ -32,6 +31,7 @@ interface IRouter {
 contract ForkTest is Base {
     address internal constant WBNB = 0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd;
     address internal constant ROUTER = 0xc9D63ddCB9549578057EAB6A83a543DdFEE2b8c3;
+    address internal constant USD = 0x190C989D5665a0e404B444b53CAE9AbCfb600157;
     address internal constant TOKEN_IMPL = 0x7777c57ff7dc441c1715b2e36fa581c48B782222;
 
     IPortal internal portal;
@@ -45,7 +45,7 @@ contract ForkTest is Base {
         disableHCULimits();
         portal = IPortal(LaunchVaultAddresses.hub());
         cBNB = new ConfidentialBNB(IERC20(WBNB));
-        factory = new SealedLauncherFactory(cBNB, address(portal));
+        factory = _factory(address(portal), USD);
     }
 
     function _mineSalt(uint256 seed) internal view returns (bytes32 salt) {
@@ -84,27 +84,43 @@ contract ForkTest is Base {
         _checkTrade(sale.token(), d);
     }
 
-    /// The stand-in Portal used for the small public demo, with the real PancakeSwap testnet router.
-    function test_fork_demoPortal() public {
+    /// The same in the test dollar that Flap's Portal accepts. This is what the public app uses.
+    function test_fork_dollarSaleOpensRealPool() public {
         vm.skip(!forked);
-        DemoPortal demo = new DemoPortal(IV2Router(ROUTER));
-        factory = new SealedLauncherFactory(cBNB, address(demo));
         SaleConfig memory c = _config();
-        c.minRaise = 0.002e9;
-        SealedLauncher sale = SealedLauncher(payable(factory.create(c)));
-        (address a,) = _bidder(1);
-        _bid(sale, a, 5, 0.01e9, 0.01e9);
+        c.salt = _mineSalt(uint256(keccak256("curtain dollars")) << 64);
+        (c.quote, c.minRaise, c.minBidders) = (USD, 1_600e6, 3);
+        uint256 fee = portal.SALT_LOCK_FEE();
+        vm.deal(creator, 1 ether);
+        vm.prank(creator);
+        SealedLauncher sale = SealedLauncher(payable(factory.create{value: fee}(c)));
+
+        uint8[3] memory steps = [6, 0, 0];
+        for (uint256 i; i < 3; ++i) {
+            (address who,) = _bidder(i);
+            (externalEuint8 s, externalEuint64 a, bytes memory proof) = _encryptBid(steps[i], 900e6, address(sale), who);
+            MockDollar(USD).mint(who, 1_000 ether);
+            vm.startPrank(who);
+            MockDollar(USD).approve(address(sale), 1_000 ether);
+            sale.bid(s, a, proof, 1_000e6);
+            vm.stopPrank();
+        }
         uint64 total = _launch(sale);
-        sale.claim(0);
+        assertApproxEqRel(total, 1_600e6, 0.001e18, "the lowest possible raise still opens a pool");
+        for (uint256 i; i < 3; ++i) sale.claim(i);
+        assertEq(uint16(uint160(sale.token())), 0x7777);
         _checkPool(sale, total);
-        _checkTrade(sale.token(), a);
+        (address first, uint256 key) = _bidder(0);
+        uint64 won = decrypt(sale.cToken().confidentialBalanceOf(first), address(sale.cToken()), key);
+        assertEq(won, uint256(900e6) * SALE / total);
+        _checkUnwrap(sale, first, won);
     }
 
     function _checkPool(SealedLauncher sale, uint64 total) internal view {
         IPair pair = IPair(sale.pool());
         (uint256 r0, uint256 r1,) = pair.getReserves();
         (uint256 rToken, uint256 rQuote) = pair.token0() == sale.token() ? (r0, r1) : (r1, r0);
-        assertEq(rQuote, uint256(total) * 1 gwei, "the whole raise is in the pool");
+        assertEq(rQuote, uint256(total) * sale.cash().rate(), "the whole raise is in the pool");
         assertEq(rToken, sale.SALE_TOKENS(), "at the price the winners paid");
     }
 

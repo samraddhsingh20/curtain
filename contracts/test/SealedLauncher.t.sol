@@ -10,10 +10,11 @@ import {SealedLauncher, SaleConfig} from "src/SealedLauncher.sol";
 import {SealedLauncherFactory} from "src/SealedLauncherFactory.sol";
 import {LaunchVaultAddresses} from "src/flap/LaunchVaultAddresses.sol";
 import {Base} from "./Base.sol";
-import {MockPortal, MockWBNB} from "./Mocks.sol";
+import {MockDollar, MockPortal, MockWBNB} from "./Mocks.sol";
 
 contract SealedLauncherTest is Base {
     MockPortal internal portal;
+    MockDollar internal usd;
     SealedLauncher internal sale;
 
     function setUp() public override {
@@ -21,8 +22,9 @@ contract SealedLauncherTest is Base {
         // A test counts as one transaction here. `test_fitsProtocolLimits` measures the real transactions.
         disableHCULimits();
         portal = new MockPortal();
+        usd = new MockDollar();
         cBNB = new ConfidentialBNB(IERC20(address(new MockWBNB())));
-        factory = new SealedLauncherFactory(cBNB, address(portal));
+        factory = _factory(address(portal), address(usd));
         sale = _create(_config());
     }
 
@@ -96,6 +98,78 @@ contract SealedLauncherTest is Base {
         assertEq(uint8(sale.stage()), uint8(SealedLauncher.Stage.Refunding));
         sale.claim(0);
         assertEq(_cBNB(a), BNB);
+    }
+
+    /// The same auction in dollars. Steps are 1,600, 1,920, 2,304 ... and the raise reaches the Portal as a token.
+    function test_dollarSale() public {
+        SaleConfig memory c = _config();
+        (c.salt, c.quote, c.minRaise, c.minBidders) = (bytes32(uint256(5)), address(usd), 1_600e6, 3);
+        sale = _create(c);
+        uint64[3] memory amounts = [uint64(1_600e6), 1_000e6, 700e6];
+        uint8[3] memory steps = [4, 1, 0];
+        for (uint256 i; i < 3; ++i) {
+            (address who,) = _bidder(i);
+            (externalEuint8 s, externalEuint64 a, bytes memory proof) =
+                _encryptBid(steps[i], amounts[i], address(sale), who);
+            usd.mint(who, 2_000 ether);
+            vm.startPrank(who);
+            usd.approve(address(sale), type(uint256).max);
+            sale.bid(s, a, proof, 2_000e6);
+            vm.stopPrank();
+        }
+        uint64 total = _launch(sale);
+        assertApproxEqRel(total, 1_920e6, 0.001e18);
+        assertEq(usd.balanceOf(portal.POOL()), uint256(total) * 1e12, "the whole raise is in the pool");
+        uint256 back;
+        for (uint256 i; i < 3; ++i) {
+            sale.claim(i);
+            (address who,) = _bidder(i);
+            back += plaintextOf(cUSD.confidentialBalanceOf(who));
+        }
+        (address first,) = _bidder(0);
+        assertEq(_tokens(first), uint256(1_600e6) * SALE / total);
+        assertApproxEqAbs(back + total, 6_000e6, 3, "all money is accounted for");
+    }
+
+    function test_coverMustBePaid() public {
+        (address a,) = _bidder(1);
+        (externalEuint8 s, externalEuint64 m, bytes memory proof) = _encryptBid(1, BNB, address(sale), a);
+        vm.deal(a, 5 ether);
+        vm.startPrank(a);
+        vm.expectRevert(SealedLauncher.InvalidCover.selector);
+        sale.bid{value: 1 ether}(s, m, proof, 2 * BNB);
+        vm.expectRevert(SealedLauncher.InvalidCover.selector);
+        sale.bid{value: 1 ether}(s, m, proof, 0);
+        vm.stopPrank();
+
+        SaleConfig memory c = _config();
+        (c.salt, c.quote, c.minRaise) = (bytes32(uint256(6)), address(usd), 1_600e6);
+        sale = _create(c);
+        (s, m, proof) = _encryptBid(1, BNB, address(sale), a);
+        vm.startPrank(a);
+        vm.expectRevert(SealedLauncher.InvalidCover.selector);
+        sale.bid{value: 1 ether}(s, m, proof, 1e6);
+        vm.expectRevert(); // nothing approved
+        sale.bid(s, m, proof, 1e6);
+        vm.stopPrank();
+    }
+
+    /// The total of a lone bidder would be that bidder's payment, so it is not computed. Two bids count once.
+    function test_tooFewBiddersRefundsWithoutRevealing() public {
+        SaleConfig memory c = _config();
+        (c.salt, c.minBidders) = (bytes32(uint256(7)), 2);
+        sale = _create(c);
+        (address a,) = _bidder(1);
+        _bid(sale, a, 5, 3 * BNB, 4 * BNB);
+        _bid(sale, a, 5, 3 * BNB, 4 * BNB);
+        assertEq(sale.bidderCount(), 1);
+        vm.warp(sale.deadline());
+        sale.resolve();
+        assertEq(uint8(sale.stage()), uint8(SealedLauncher.Stage.Refunding));
+        assertEq(sale.unwrapId(), bytes32(0));
+        sale.claim(0);
+        sale.claim(1);
+        assertEq(_cBNB(a), 8 * BNB);
     }
 
     function test_noBids() public {
@@ -236,6 +310,30 @@ contract SealedLauncherTest is Base {
         }
     }
 
+    function test_shareBidWithOneViewer() public {
+        (address a,) = _bidder(1);
+        (address auditor, uint256 auditorKey) = _bidder(8);
+        (, uint256 otherKey) = _bidder(9);
+        _bid(sale, a, 3, BNB, 2 * BNB);
+        euint64 amount = sale.getBid(0).amount;
+        vm.expectRevert();
+        this.decryptAs(amount, auditorKey);
+        vm.expectRevert(SealedLauncher.NotYourBid.selector);
+        sale.shareBid(0, auditor);
+        vm.prank(a);
+        sale.shareBid(0, auditor);
+        assertEq(this.decryptAs(amount, auditorKey), BNB);
+        vm.expectRevert();
+        this.decryptAs(amount, otherKey);
+
+        _launch(sale);
+        sale.claim(0);
+        vm.prank(a);
+        sale.shareBid(0, auditor);
+        assertEq(this.decryptAs(sale.getBid(0).tokens, auditorKey), _tokens(a));
+        this.decryptAs(sale.getBid(0).refund, auditorKey);
+    }
+
     function decryptAs(euint64 h, uint256 key) external returns (uint64) {
         return decrypt(h, address(sale), key);
     }
@@ -262,7 +360,7 @@ contract SealedLauncherTest is Base {
         vm.warp(sale.deadline());
         vm.prank(a);
         vm.expectRevert(SealedLauncher.BiddingClosed.selector);
-        sale.bid(s, m, proof);
+        sale.bid(s, m, proof, 0);
     }
 
     function test_forgedTotalIsRejected() public {
@@ -347,6 +445,26 @@ contract SealedLauncherTest is Base {
         factory.deployConfidentialToken(address(1));
     }
 
+    function test_createChecksConfig() public {
+        SaleConfig memory c = _config();
+        c.salt = bytes32(uint256(3));
+        c.quote = address(0xBEEF);
+        _expectBad(c, "quote");
+        c.quote = address(usd);
+        c.minRaise = 1_599e6;
+        _expectBad(c, "minRaise");
+        c.minRaise = 1_600e6;
+        c.minBidders = 0;
+        _expectBad(c, "minBidders");
+        c.minBidders = 101;
+        _expectBad(c, "minBidders");
+    }
+
+    function _expectBad(SaleConfig memory c, string memory field) internal {
+        vm.expectRevert(abi.encodeWithSelector(SealedLauncherFactory.InvalidConfig.selector, field));
+        factory.create{value: 0.001 ether}(c);
+    }
+
     // ───────────── Cost ─────────────
 
     /// Each call must be its own transaction for the depth to count from zero.
@@ -359,7 +477,7 @@ contract SealedLauncherTest is Base {
         resetHCU();
         vm.prank(a);
         uint256 g = gasleft();
-        sale.bid{value: 1 ether}(s, m, proof);
+        sale.bid{value: 1 ether}(s, m, proof, BNB);
         _report("bid", g - gasleft());
         vm.warp(sale.deadline());
         resetHCU();

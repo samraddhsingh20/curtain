@@ -29,6 +29,13 @@ contract MockToken is ERC20 {
     }
 }
 
+/// @dev Like the test dollar on BNB testnet: 18 decimals, and anyone can mint it.
+contract MockDollar is ERC20("USD", "USD") {
+    function mint(address to, uint256 amount) external {
+        _mint(to, amount);
+    }
+}
+
 /// @dev The parts of Flap's Portal that a launch touches. The fork test uses the real one.
 contract MockPortal {
     uint256 public constant SALT_LOCK_FEE = 0.001 ether;
@@ -59,7 +66,8 @@ contract MockPortal {
     ) external payable returns (address token, address pool) {
         require(!paused, "paused");
         require(locker[p.salt] == msg.sender, "salt");
-        require(msg.value == p.poolQuote, "quote");
+        if (p.quoteToken == address(0)) require(msg.value == p.poolQuote, "quote");
+        else MockDollar(p.quoteToken).transferFrom(msg.sender, POOL, p.poolQuote);
         require(p.poolToken + d.amount == p.totalSupply, "supply");
         MockToken t = new MockToken(p.name, p.symbol, p.totalSupply);
         t.transfer(POOL, p.poolToken);
