@@ -1,7 +1,8 @@
-import { bytesToHex, concat, decodeEventLog, hexToBytes, keccak256, parseAbi, zeroAddress, type Address, type Hex } from "viem";
+import { bytesToHex, concat, decodeEventLog, hexToBytes, keccak256, pad, parseAbi, zeroAddress, type Address, type Hex } from "viem";
 import { confidentialTokenAbi, sealedLauncherAbi, sealedLauncherFactoryAbi } from "./abi.ts";
 import type { Deployment, Net, Pub, Quote, Wallet } from "./chain.ts";
 import { GUEST } from "./format.ts";
+import { coreAbi, createdToken, tokenCreation } from "./openfour.ts";
 
 const dollarAbi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -15,8 +16,17 @@ const ZERO = `0x${"0".repeat(64)}`;
 
 export const Stage = { None: 0, Bidding: 1, Resolved: 2, Revealing: 3, Launched: 4, Refunding: 5 } as const;
 
+/** Where the pool opens: Flap's Portal, or OpenFour, the launch engine of Four.meme. */
+export type Venue = "flap" | "openfour";
+
+const venues = (d: Deployment) => [
+  { id: "flap" as Venue, factory: d.factory, quotes: d.quotes },
+  ...(d.openfour ? [{ id: "openfour" as Venue, factory: d.openfour.factory, quotes: d.openfour.quotes }] : []),
+];
+
 export type Sale = {
   address: Address;
+  venue: Venue;
   name: string;
   symbol: string;
   meta: string;
@@ -48,21 +58,25 @@ export type Bid = {
 };
 
 export async function listSales(pub: Pub, d: Deployment): Promise<Address[]> {
-  const factory = { address: d.factory, abi: sealedLauncherFactoryAbi } as const;
-  const count = Number(await pub.readContract({ ...factory, functionName: "launcherCount" }));
-  const newest = Array.from({ length: Math.min(count, 30) }, (_, i) => BigInt(count - 1 - i));
-  return Promise.all(newest.map((i) => pub.readContract({ ...factory, functionName: "launchers", args: [i] })));
+  const lists = await Promise.all(
+    venues(d).map(async (v) => {
+      const factory = { address: v.factory, abi: sealedLauncherFactoryAbi } as const;
+      const count = Number(await pub.readContract({ ...factory, functionName: "launcherCount" }));
+      const newest = Array.from({ length: Math.min(count, 30) }, (_, i) => BigInt(count - 1 - i));
+      return Promise.all(newest.map((i) => pub.readContract({ ...factory, functionName: "launchers", args: [i] })));
+    }),
+  );
+  return lists.flat();
 }
 
 export async function readSale(pub: Pub, d: Deployment, address: Address): Promise<Sale> {
-  const known = await pub.readContract({
-    address: d.factory,
-    abi: sealedLauncherFactoryAbi,
-    functionName: "isLauncher",
-    args: [address],
-  });
+  const all = venues(d);
+  const made = await Promise.all(
+    all.map((v) => pub.readContract({ address: v.factory, abi: sealedLauncherFactoryAbi, functionName: "isLauncher", args: [address] })),
+  );
+  const venue = all[made.indexOf(true)];
   // Anyone could link to a look-alike contract that keeps the money.
-  if (!known) throw new Error("This address is not a sale made by Curtain.");
+  if (!venue) throw new Error("This address is not a sale made by Curtain.");
   const c = { address, abi: sealedLauncherAbi } as const;
   const [config, creator, stage, deadline, bidCount, bidderCount, steps, raised, token, pool, cToken, unwrapId] = await Promise.all([
     pub.readContract({ ...c, functionName: "config" }),
@@ -80,12 +94,13 @@ export async function readSale(pub: Pub, d: Deployment, address: Address): Promi
   ]);
   return {
     address,
+    venue: venue.id,
     name: config.name,
     symbol: config.symbol,
     meta: config.meta,
     taxBps: config.taxBps,
     creator,
-    quote: d.quotes.find((q) => q.token.toLowerCase() === config.quote.toLowerCase())!,
+    quote: venue.quotes.find((q) => q.token.toLowerCase() === config.quote.toLowerCase())!,
     minBidders: config.minBidders,
     bidderCount: Number(bidderCount),
     stage,
@@ -288,6 +303,8 @@ export async function mineSalt(d: Deployment): Promise<Hex> {
 }
 
 export type NewSale = {
+  /** Flap when it is left out. */
+  venue?: Venue;
   name: string;
   symbol: string;
   quote: Address;
@@ -298,8 +315,12 @@ export type NewSale = {
   minBidders: number;
 };
 
-export async function createSale(pub: Pub, wallet: Wallet, net: Net, s: NewSale): Promise<Address> {
+/** `say` reports what is going on. */
+export async function createSale(pub: Pub, wallet: Wallet, net: Net, sale: NewSale, say: (what: string) => void = () => {}): Promise<Address> {
+  const { venue, ...s } = sale;
   const d = net.deployment;
+  if (venue === "openfour") return createOnOpenFour(pub, wallet, net, s, say);
+  say("Finding a token address that ends in 7777…");
   const [salt, fee] = await Promise.all([
     mineSalt(d),
     pub.readContract({
@@ -308,15 +329,33 @@ export async function createSale(pub: Pub, wallet: Wallet, net: Net, s: NewSale)
       functionName: "SALT_LOCK_FEE",
     }),
   ]);
+  say("Confirm the sale in your wallet…");
+  return openSale(pub, wallet, d.factory, { ...s, salt }, fee);
+}
+
+/** OpenFour makes the token first, where nobody can buy it. The sale is then bound to it. */
+async function createOnOpenFour(pub: Pub, wallet: Wallet, net: Net, s: NewSale, say: (what: string) => void) {
+  const o = net.deployment.openfour!;
+  const q = o.quotes.find((x) => x.token === s.quote)!;
+  const quote = await pub.readContract({ address: q.cash, abi: confidentialTokenAbi, functionName: "underlying" });
+  say("Step 1 of 2: create the token on OpenFour, in your wallet…");
+  const args = await tokenCreation(o, net.chain.id, wallet.address, { ...s, quote, raise: s.minRaise * rate(q) });
+  const { logs } = await send(pub, wallet, { address: o.core, abi: coreAbi, functionName: "createToken", args: [...args] });
+  say("Step 2 of 2: open the sealed sale for it, in your wallet…");
+  // These tokens have no trading tax, which the contract writes as 1.
+  return openSale(pub, wallet, o.factory, { ...s, taxBps: 1, salt: pad(createdToken(logs)) }, 0n);
+}
+
+async function openSale(pub: Pub, wallet: Wallet, factory: Address, config: NewSale & { salt: Hex }, fee: bigint): Promise<Address> {
   const receipt = await send(pub, wallet, {
-    address: d.factory,
+    address: factory,
     abi: sealedLauncherFactoryAbi,
     functionName: "create",
-    args: [{ ...s, meta: "", salt }],
+    args: [{ ...config, meta: "" }],
     value: fee,
   });
   for (const log of receipt.logs) {
-    if (log.address.toLowerCase() !== d.factory.toLowerCase()) continue;
+    if (log.address.toLowerCase() !== factory.toLowerCase()) continue;
     const e = decodeEventLog({ abi: sealedLauncherFactoryAbi, data: log.data, topics: log.topics });
     if (e.eventName === "SealedLaunchCreated") return e.args.launcher;
   }

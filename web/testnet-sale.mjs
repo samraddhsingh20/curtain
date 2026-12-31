@@ -1,6 +1,7 @@
 // Runs one real sale on BNB testnet with three bidders and checks what each of them receives.
 //   DEPLOYER_KEY=0x... node testnet-sale.mjs open <state file>     creates the sale and places the bids
 //   DEPLOYER_KEY=0x... node testnet-sale.mjs settle <state file>   after the deadline: settles, claims and checks
+// With ENGINE=openfour the sale launches through OpenFour instead of Flap.
 // The state file holds the keys of the throwaway bidders. Keep it out of the repository.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ZamaSDK } from "@zama-fhe/sdk";
@@ -58,15 +59,16 @@ const bidders = PLAN.map((p, i) => walletFor(state.keys[i], p.name));
 if (phase === "open") {
   for (const b of bidders) {
     // Gas for minting test dollars, one approval and one bid. A rerun does not pay twice.
-    if ((await pub.getBalance({ address: b.address })) >= parseEther("0.0009")) continue;
+    if ((await pub.getBalance({ address: b.address })) >= parseEther("0.0005")) continue;
     if (state.tx[`${b.name} bids`]) continue;
-    const hash = await main.client.sendTransaction({ to: b.address, value: parseEther("0.001") });
+    const hash = await main.client.sendTransaction({ to: b.address, value: parseEther("0.0006") });
     await pub.waitForTransactionReceipt({ hash });
   }
   if (!state.sale) {
     state.sale = await createSale(pub, main, net, {
-      name: "Velvet",
-      symbol: "VELVET",
+      venue: process.env.ENGINE ?? "flap",
+      name: process.env.NAME ?? "Velvet",
+      symbol: (process.env.NAME ?? "Velvet").toUpperCase(),
       quote: deployment.quotes[0].token,
       minRaise: MIN_RAISE,
       stepBps: 2_000,

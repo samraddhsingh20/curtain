@@ -38,6 +38,37 @@
         "key": "0x3851ba75ed6dd79e80407d736454291576cdc9f66ee7fb121b89720fa18b4b33",
         "sale": "0xCa2b1bc21279e617ad0161Eb12fC2fae3423ad2a"
       }
-    ]
+    ],
+    "openfour": {
+      "factory": "0xc0F64a02Ccc7AEef6d7e8e16BC1Db665f72E86eb",
+      "portal": "0x6364deb1a89bb5c66c491b07961cc2a0f05f370d",
+      "core": "0xb1F60c3Dcd00522fEED794D389C87E04e2F2892D",
+      "registry": "0x868CD2b4D4BAED0f6Eb2E68Be78e56fb10dcE531",
+      "presetId": "1798715293848",
+      "quotes": [
+        {
+          "token": "0x190C989D5665a0e404B444b53CAE9AbCfb600157",
+          "cash": "0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390",
+          "symbol": "USD",
+          "decimals": 6,
+          "minRaise": "100000000"
+        },
+        {
+          "token": "0x0000000000000000000000000000000000000000",
+          "cash": "0x7e4b34c004489798c64eb5d1930e3135583491c7",
+          "symbol": "BNB",
+          "decimals": 9,
+          "minRaise": "10000000"
+        }
+      ],
+      "signerKey": "0x9067c801fcfc65355f9dd622051dabb1228f9b2a50c3c195e87eef9ef7ead53e",
+      "fromBlock": 151674222,
+      "validator": "0x89c1fc8644a8f1d359f078808a9f17988b1b1937",
+      "modules": {
+        "SealedCurveModule": "0x54F3e874e92fD6a671090511319b242C9dA95093",
+        "SealedTradeModule": "0x0ECeD1BB6FEa3b0938cFbcC525095A86B095C229",
+        "SealedMigrateModule": "0x753eFB5D8B586Cb21763091639F08b9D32a23635"
+      }
+    }
   }
 ]

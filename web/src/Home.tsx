@@ -21,7 +21,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
     const { pub, net } = ctx;
     listSales(pub, net.deployment)
       .then((all) => Promise.all(all.map((a) => readSale(pub, net.deployment, a))))
-      .then(setSales)
+      .then((all) => setSales(all.sort((a, b) => b.deadline - a.deadline)))
       .catch((e) => setError(explain(e)));
   }, [ctx?.pub, ctx?.net]);
 
@@ -59,7 +59,7 @@ export function Home({ ctx }: { ctx: Ctx | null }) {
           {sales?.map((s) => (
             <li key={s.address}>
               <a href={`#/sale/${s.address}`}>
-                <strong>{s.name}</strong> <span className="muted">{s.symbol}</span>
+                <strong>{s.name}</strong> <span className="muted">{s.symbol}, on {s.venue === "openfour" ? "OpenFour" : "Flap"}</span>
                 <span className={`chip ${status(s, now).toLowerCase()}`}>{status(s, now)}</span>
                 <span className="fact">
                   {s.stage === Stage.Launched

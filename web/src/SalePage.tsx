@@ -113,7 +113,7 @@ export function SalePage({ ctx, address }: { ctx: Ctx; address: Address }) {
             {sale.bidderCount} of at least {sale.minBidders} bidders
           </span>
         )}
-        <span>{sale.taxBps / 100}% trading tax</span>
+        <span>{sale.venue === "openfour" ? "Launches on OpenFour" : `Launches on Flap, ${sale.taxBps / 100}% trading tax`}</span>
         <span>Created by {short(sale.creator)}</span>
       </p>
 

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Ctx } from "./App";
 import { explain, money, parseAmount } from "./format";
-import { STEPS, createSale } from "./sale";
+import { STEPS, createSale, type Venue } from "./sale";
 
 const DURATIONS: [string, number][] = [
   ["5 minutes", 300],
@@ -15,8 +15,11 @@ const START: Record<string, string> = { USD: "2000", BNB: "3" };
 
 export function NewSale({ ctx }: { ctx: Ctx }) {
   const { net, wallet, askWallet, pub } = ctx;
-  const { quotes } = net.deployment;
-  const [quote, setQuote] = useState(quotes[0]);
+  const { openfour } = net.deployment;
+  const [venue, setVenue] = useState<Venue>("flap");
+  const quotes = venue === "openfour" ? openfour!.quotes : net.deployment.quotes;
+  const [token, setToken] = useState(quotes[0].token);
+  const quote = quotes.find((q) => q.token === token)!;
   const lowest = BigInt(quote.minRaise);
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -25,7 +28,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
   const [time, setTime] = useState(net.local ? 300 : 86_400);
   const [tax, setTax] = useState("1");
   const [crowd, setCrowd] = useState("3");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
   const minRaise = parseAmount(min, quote);
@@ -35,11 +38,12 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!wallet) return askWallet();
-    if (minRaise === null || minRaise < lowest) return setError(`The minimum raise must be at least ${money(lowest, quote)}. Flap refuses smaller pools.`);
-    setBusy(true);
+    if (minRaise === null || minRaise < lowest) return setError(`The minimum raise must be at least ${money(lowest, quote)}.${venue === "flap" ? " Flap refuses smaller pools." : ""}`);
+    setBusy("Creating the sale…");
     setError("");
     try {
       const address = await createSale(pub, wallet, net, {
+        venue,
         name: name.trim(),
         symbol: symbol.trim().toUpperCase(),
         quote: quote.token,
@@ -48,11 +52,11 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
         duration: time,
         taxBps: Math.round(Number(tax) * 100),
         minBidders: Number(crowd),
-      });
+      }, setBusy);
       location.hash = `#/sale/${address}`;
     } catch (err) {
       setError(explain(err));
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -60,9 +64,18 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
     <form className="narrow" onSubmit={submit}>
       <h1>Start a sale</h1>
       <p>
-        One billion tokens are made. Half are sold, half go into the trading pool together with everything raised. You
-        earn the trading tax, not the raise.
+        One billion tokens are made. Half are sold, half go into the trading pool together with everything raised.{" "}
+        {venue === "flap" ? "You earn the trading tax, not the raise." : "Nobody can buy before the pool opens, not even you."}
       </p>
+      {openfour && (
+        <label>
+          Launch through
+          <select value={venue} onChange={(e) => setVenue(e.target.value as Venue)}>
+            <option value="flap">Flap</option>
+            <option value="openfour">OpenFour, by Four.meme</option>
+          </select>
+        </label>
+      )}
       <div className="pair">
         <label>
           Token name
@@ -80,7 +93,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
             value={quote.token}
             onChange={(e) => {
               const q = quotes.find((x) => x.token === e.target.value)!;
-              setQuote(q);
+              setToken(q.token);
               setMin(START[q.symbol]);
             }}
           >
@@ -131,7 +144,7 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
             ))}
           </select>
         </label>
-        <label>
+        {venue === "flap" && <label>
           Trading tax
           <select value={tax} onChange={(e) => setTax(e.target.value)}>
             {["1", "2", "3", "5"].map((t) => (
@@ -140,16 +153,18 @@ export function NewSale({ ctx }: { ctx: Ctx }) {
               </option>
             ))}
           </select>
-        </label>
+        </label>}
       </div>
       <p className="muted">
-        {net.deployment.demoPortal
+        {venue === "openfour"
+          ? "OpenFour keeps 1% of the raise as its fee. The pool still opens at the price that winners pay. This site uses its own testnet copy of OpenFour."
+          : net.deployment.demoPortal
           ? "This local demo has no real pools or trading tax."
           : "Flap charges 0.005 BNB to reserve the token's address, which ends in 7777."}
       </p>
       {error && <p className="error">{error}</p>}
-      <button className="button" disabled={busy}>
-        {busy ? "Creating the sale…" : wallet ? "Create the sale" : "Connect wallet"}
+      <button className="button" disabled={busy !== ""}>
+        {busy ? busy : wallet ? "Create the sale" : "Connect wallet"}
       </button>
     </form>
   );

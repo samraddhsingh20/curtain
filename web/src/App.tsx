@@ -61,7 +61,7 @@ export function App() {
         <p className="notice">
           {net.local
             ? "Local demo chain. Values here are simulated, not encrypted. BNB testnet uses real encryption."
-            : "BNB testnet, with test money only. Bids are really encrypted and pools open on Flap's Portal. Not audited."}
+            : "BNB testnet, with test money only. Bids are really encrypted and pools open through Flap or OpenFour. Not audited."}
         </p>
       )}
       <main>

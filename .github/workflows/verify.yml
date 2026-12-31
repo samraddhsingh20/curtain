@@ -21,3 +21,9 @@ jobs:
           verify 0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390 src/ConfidentialDollar.sol:ConfidentialDollar
           verify 0x7e4b34c004489798c64eb5d1930e3135583491c7 src/ConfidentialBNB.sol:ConfidentialBNB
           verify 0x9EE529E8005e7D5E6fc2CFA298a9045E76184Eb3 src/ConfidentialToken.sol:ConfidentialToken
+          verify 0xc0f64a02ccc7aeef6d7e8e16bc1db665f72e86eb src/SealedLauncherFactory.sol:SealedLauncherFactory
+          verify 0x6364deb1a89bb5c66c491b07961cc2a0f05f370d src/openfour/OpenFourPortal.sol:OpenFourPortal
+          verify 0x89c1fc8644a8f1d359f078808a9f17988b1b1937 src/openfour/SealedPresetValidator.sol:SealedPresetValidator
+          verify 0x54F3e874e92fD6a671090511319b242C9dA95093 src/openfour/SealedCurveModule.sol:SealedCurveModule
+          verify 0x0ECeD1BB6FEa3b0938cFbcC525095A86B095C229 src/openfour/SealedTradeModule.sol:SealedTradeModule
+          verify 0x753eFB5D8B586Cb21763091639F08b9D32a23635 src/openfour/SealedMigrateModule.sol:SealedMigrateModule

@@ -40,6 +40,10 @@ Curtain is a hackathon project on BNB testnet. It has not been audited. Do not u
   contracts can upgrade them.
 - **Flap's Portal.** It creates the token and the pool, and Flap can change it. If it refuses a launch for three days,
   anyone can turn the sale into a full refund.
+- **OpenFour, for sales that launch there.** Its owner can change or pause it. The portal does not take its word for the
+  result: if the raise is not in the pool, or the pool is cheaper than the auction, the launch reverts, and after three
+  days everyone is refunded. Four.meme's server must also approve the creation of each token. It learns nothing about
+  bids.
 - **The dollar token.** Its issuer may be able to freeze balances, as with most dollar tokens. The factory accepts only
   the tokens fixed at its deployment.
 - **Not Curtain.** Its contracts have no owner, no operator, no fee and no upgrade.
@@ -57,8 +61,12 @@ Curtain is a hackathon project on BNB testnet. It has not been audited. Do not u
 - Unit tests for each stage, each refund path, access to every encrypted value, and wrong or forged input.
 - A fuzz test that compares random sales with the same auction in plain numbers, and checks that nothing runs short.
 - Whole sales on a copy of BNB testnet through Flap's deployed Portal, in BNB and in dollars.
+- Whole sales on such a copy through Four.meme's own OpenFour deployment, with attempts to trade early, to take over
+  someone's token, to disturb the pool, and to keep part of the raise.
 - Really encrypted bids against Zama's deployed contracts.
-- A whole sale on public BNB testnet whose payouts are compared with a plain-number auction.
+- Whole sales on public BNB testnet, through Flap and through OpenFour, whose payouts are compared with a plain-number
+  auction.
+- Slither, a static analyser. We looked at each finding, and none was a real problem.
 
 ## Overflow
 
@@ -67,9 +75,11 @@ their supply at 2^52 units: 4.5 million BNB or 4.5 billion dollars. The factory 
 
 ## The way to mainnet
 
-1. An outside audit of the launcher, the factory and the two money wrappers, which is about 700 lines.
+1. An outside audit of the launcher, the factory and the two money wrappers, which is about 700 lines, and of the
+   OpenFour portal and modules, which is about 500.
 2. Zama's protocol on BNB Chain mainnet. The contracts already read Zama's addresses from its per-chain configuration.
-3. Flap enables the factory, so that sales can also start from Flap's own interface.
+3. Flap enables the factory, so that sales can also start from Flap's own interface. Four.meme reviews the OpenFour
+   preset and registers it on its own deployment.
 4. A small service that settles sales on time. Anyone can already do it, so it needs no special rights.
 5. A cap on the raise during the first weeks.
 
