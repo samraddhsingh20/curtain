@@ -1,5 +1,7 @@
 # Curtain
 
+[![Tests](https://github.com/samraddhsingh20/curtain/actions/workflows/tests.yml/badge.svg)](https://github.com/samraddhsingh20/curtain/actions/workflows/tests.yml)
+
 Sealed-bid token launches on BNB Chain. Bids stay encrypted, everyone who wins pays the same price, and the trading
 pool opens at exactly that price.
 
@@ -130,6 +132,9 @@ which anyone can mint for free.
 | SealedLauncherFactory | [0x9f070e930f84ede95acd4afc526b558fc7061a01](https://testnet.bscscan.com/address/0x9f070e930f84ede95acd4afc526b558fc7061a01) |
 | ConfidentialDollar | [0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390](https://testnet.bscscan.com/address/0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390) |
 | ConfidentialBNB | [0x7e4b34c004489798c64eb5d1930e3135583491c7](https://testnet.bscscan.com/address/0x7e4b34c004489798c64eb5d1930e3135583491c7) |
+
+Their source is [verified on Sourcify](https://repo.sourcify.dev/97/0x9f070e930f84ede95acd4afc526b558fc7061a01), and so is the
+launcher that every sale copies.
 
 ## Costs
 
