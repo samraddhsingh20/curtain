@@ -21,6 +21,23 @@
     "portal": "0x000042108465206185A077Edc3F3fd2b49060000",
     "tokenImplementation": "0x7777c57ff7dc441c1715b2e36fa581c48B782222",
     "demoPortal": false,
-    "fromBlock": 151666960
+    "fromBlock": 151666960,
+    "guests": [
+      {
+        "name": "Ada",
+        "key": "0x4a7737d3b5c37a75be83e1713362bb4dcd3f479796354bb7f6426448b3636a67",
+        "sale": "0xCa2b1bc21279e617ad0161Eb12fC2fae3423ad2a"
+      },
+      {
+        "name": "Ben",
+        "key": "0xbdfdfc8a4cad5577a48dda964e0a09c17f19ba7bb8e3b58c506d23135c52ed51",
+        "sale": "0xCa2b1bc21279e617ad0161Eb12fC2fae3423ad2a"
+      },
+      {
+        "name": "Cleo",
+        "key": "0x3851ba75ed6dd79e80407d736454291576cdc9f66ee7fb121b89720fa18b4b33",
+        "sale": "0xCa2b1bc21279e617ad0161Eb12fC2fae3423ad2a"
+      }
+    ]
   }
 ]

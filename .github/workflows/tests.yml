@@ -1,0 +1,36 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: git diff --exit-code web/src/abi.ts
+      - run: npm test
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci --prefix web
+      - run: npm run build
+      - name: Whole sale in a browser on the local chain
+        run: |
+          node tools/local.ts > chain.log 2>&1 &
+          for i in $(seq 120); do test -f web/public/local.json && break; sleep 1; done
+          cat chain.log
+          npm run build --prefix web
+          node web/e2e.mjs
