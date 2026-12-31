@@ -1,0 +1,23 @@
+name: Verify source code
+# Publishes the source of the contracts on BNB testnet to Sourcify, which checks that it matches the deployed code.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          verify() { npx forge verify-contract --root contracts --chain 97 --verifier sourcify --watch "$1" "$2"; }
+          verify 0x9f070e930f84ede95acd4afc526b558fc7061a01 src/SealedLauncherFactory.sol:SealedLauncherFactory
+          verify 0x53674167aa425d04086E8305c8b7fe055542d5E7 src/SealedLauncher.sol:SealedLauncher
+          verify 0x3d6cdbb84aca82dbed40f9d72297ab63e0f51390 src/ConfidentialDollar.sol:ConfidentialDollar
+          verify 0x7e4b34c004489798c64eb5d1930e3135583491c7 src/ConfidentialBNB.sol:ConfidentialBNB
+          verify 0x9EE529E8005e7D5E6fc2CFA298a9045E76184Eb3 src/ConfidentialToken.sol:ConfidentialToken
